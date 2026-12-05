@@ -57,7 +57,10 @@ export default async function OrdersPage({
   const delivery =
     deliveryParam === "Delivered" ||
     deliveryParam === "For dispatch" ||
-    deliveryParam === "Pending"
+    deliveryParam === "Pending" ||
+    // Pending + For dispatch — everything not yet delivered. Matches the
+    // Dashboard's "Pending deliveries" count, which links here.
+    deliveryParam === "Undelivered"
       ? deliveryParam
       : undefined;
   // A customer-name search spans every day (paginated), overriding the
@@ -81,7 +84,11 @@ export default async function OrdersPage({
         ? {}
         : { date: new Date(date) }),
     ...(payment ? { paymentStatus: payment } : {}),
-    ...(delivery ? { deliveryStatus: delivery } : {}),
+    ...(delivery === "Undelivered"
+      ? { deliveryStatus: { not: "Delivered" } }
+      : delivery
+        ? { deliveryStatus: delivery }
+        : {}),
   };
 
   const [orders, ordersCount, foodItems, dailyMenuEntries] = await Promise.all([
@@ -320,6 +327,7 @@ export default async function OrdersPage({
             className="mt-1 rounded-md border border-brand-tan px-3 py-2 text-sm"
           >
             <option value="All">All</option>
+            <option value="Undelivered">Not delivered</option>
             <option value="Pending">Pending</option>
             <option value="For dispatch">For dispatch</option>
             <option value="Delivered">Delivered</option>

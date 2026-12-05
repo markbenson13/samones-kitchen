@@ -419,7 +419,7 @@ export default async function DashboardPage({
               tone={unpaidCount > 0 ? "negative" : "neutral"}
             />
           </Link>
-          <Link href="/orders?delivery=Pending" className="block">
+          <Link href="/orders?delivery=Undelivered" className="block">
             <StatCard
               label="Pending deliveries"
               value={`${pendingCount} order${pendingCount === 1 ? "" : "s"}`}
