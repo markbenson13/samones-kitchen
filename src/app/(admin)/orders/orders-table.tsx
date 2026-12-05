@@ -21,6 +21,7 @@ import { useToast, withToast } from "@/components/toast";
 import { Combobox } from "@/components/combobox";
 import { BUILDINGS, buildingCode, parseCustomerName } from "./building-codes";
 import { ReceiptModal } from "./receipt-modal";
+import { STICKY_TABLE_WRAPPER, STICKY_THEAD } from "@/components/sticky-table";
 
 type FoodItemOption = { id: string; name: string; sellingPrice: string };
 
@@ -627,15 +628,9 @@ export function OrdersTable({
           ) : null
         }
       />
-      {/* The sticky header sticks to the nearest scroll container, and
-          horizontal scrolling (needed on phones) makes this wrapper that
-          container. So it also scrolls vertically, capped at the viewport
-          height: once the page brings the table into view, scrolling keeps
-          the header pinned at the top. It hands back to the page at either
-          end (scroll chaining). */}
-      <div className="max-h-[calc(100dvh-5rem)] overflow-auto md:max-h-[calc(100dvh-2rem)]">
+      <div className={STICKY_TABLE_WRAPPER}>
       <table className="w-full text-left text-sm">
-      <thead className="sticky top-0 z-20 bg-brand-cream text-xs uppercase text-brand-brown-light shadow-[0_1px_0_0_var(--color-brand-tan)]">
+      <thead className={STICKY_THEAD}>
         <tr>
           <th className="px-4 py-3">
             <input suppressHydrationWarning

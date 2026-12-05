@@ -6,6 +6,7 @@ import { formatMoney } from "@/lib/money";
 import { SubmitButton } from "@/components/submit-button";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { useToast, withToast } from "@/components/toast";
+import { STICKY_TABLE_WRAPPER, STICKY_THEAD } from "@/components/sticky-table";
 
 type InventoryItem = {
   id: string;
@@ -260,8 +261,9 @@ export function InventorySection({
             Nothing tracked yet — add an item above.
           </p>
         ) : (
+          <div className={STICKY_TABLE_WRAPPER}>
           <table className="w-full text-left text-sm">
-            <thead className="bg-brand-cream text-xs uppercase text-brand-brown-light">
+            <thead className={STICKY_THEAD}>
               <tr>
                 <th className="px-4 py-3">Item</th>
                 <th className="px-4 py-3">Price</th>
@@ -321,6 +323,7 @@ export function InventorySection({
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
     </div>
