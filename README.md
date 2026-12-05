@@ -3,7 +3,8 @@
 An admin web app for running a home-cooked Filipino food (ulam) selling and catering business:
 
 - **Orders** — take customer pre-orders for a "Managing day," track payment/delivery status (Pending → For
-  dispatch → Delivered) and mode of payment, edit or add items to an existing order
+  dispatch → Delivered), mode of payment (GCash by default, Maya, Bank Transfer, Cash) and where the order came
+  from (Viber/Facebook), edit or add items to an existing order
 - **Sales** — record what was actually made and sold per food item per day, with a "Sale" (discounted) price
   option; a regular order automatically carries its quantity/revenue into Sales so nothing has to be logged twice
 - **Inventory** — stock counts for items made in a batch and sold down over several days (currently desserts),

@@ -35,7 +35,7 @@ export function DeliveryStatusSelect({
       <FormPendingReporter />
       <input suppressHydrationWarning type="hidden" name="groupKey" value={groupKey} />
       {/* Keyed on value so a change forces a fresh mount — same reasoning
-          as PaymentModeSelect: an uncontrolled select could otherwise get
+          as BatchFieldSelect: an uncontrolled select could otherwise get
           silently snapped back to a stale option once the form's action
           completes and React resets fields to their own defaultValue. */}
       <select suppressHydrationWarning

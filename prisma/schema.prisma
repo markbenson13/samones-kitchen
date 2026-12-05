@@ -150,6 +150,10 @@ model Order {
   // meetup") — shared across the whole batch, same as paymentStatus/
   // deliveryStatus/paymentMode above, not per line item.
   deliveryNote   String?
+  // Where the customer placed the order ("Viber" / "Facebook", see
+  // src/lib/order-options.ts) — shared across the whole batch, like
+  // paymentMode. Null on rows created before this field existed.
+  orderSource    String?
   createdAt      DateTime @default(now())
 
   // Shared by every item a customer ordered in one submission, so payment/

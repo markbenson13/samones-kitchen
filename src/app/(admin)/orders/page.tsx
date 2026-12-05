@@ -12,6 +12,7 @@ import {
   bulkUpdatePaymentStatus,
   bulkUpdateDeliveryStatus,
   updateOrderPaymentMode,
+  updateOrderSource,
   updateOrderCustomerName,
   updateOrderDeliveryNote,
   updateOrderItem,
@@ -180,6 +181,7 @@ export default async function OrdersPage({
       paymentStatus: string;
       deliveryStatus: string;
       paymentMode: string;
+      orderSource: string | null;
       deliveryNote: string | null;
       totalAmount: number;
       items: {
@@ -220,6 +222,7 @@ export default async function OrdersPage({
         paymentStatus: order.paymentStatus,
         deliveryStatus: order.deliveryStatus,
         paymentMode: order.paymentMode,
+        orderSource: order.orderSource,
         deliveryNote: order.deliveryNote,
         totalAmount: 0,
         items: [],
@@ -260,7 +263,7 @@ export default async function OrdersPage({
       <div>
         <h1 className="text-2xl font-semibold text-brand-brown">Orders</h1>
         <p className="mt-1 text-sm text-brand-brown-light">
-          Track customer pre-orders — payment, delivery, and mode of payment.
+          Track customer pre-orders — payment, delivery, mode of payment, and where each order came from.
         </p>
       </div>
 
@@ -360,6 +363,7 @@ export default async function OrdersPage({
             toggleOrderPaymentStatus={toggleOrderPaymentStatus}
             updateOrderDeliveryStatus={updateOrderDeliveryStatus}
             updateOrderPaymentMode={updateOrderPaymentMode}
+            updateOrderSource={updateOrderSource}
             updateOrderCustomerName={updateOrderCustomerName}
             updateOrderDeliveryNote={updateOrderDeliveryNote}
             updateOrderItem={updateOrderItem}

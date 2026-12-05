@@ -6,11 +6,16 @@ import { formatMoney } from "@/lib/money";
 import { SubmitButton } from "@/components/submit-button";
 import { Combobox } from "@/components/combobox";
 import { useToast, withToast } from "@/components/toast";
+import {
+  DEFAULT_ORDER_SOURCE,
+  DEFAULT_PAYMENT_MODE,
+  ORDER_SOURCES,
+  PAYMENT_MODES,
+} from "@/lib/order-options";
 import { BUILDINGS, buildingCode } from "./building-codes";
+import { QuantityStepper } from "./quantity-stepper";
 
 type FoodItemOption = { id: string; name: string; sellingPrice: string };
-
-const PAYMENT_MODES = ["Cash", "GCash", "Both"];
 
 type ItemDraft = { checked: boolean; quantity: number; isSale: boolean; price: number };
 
@@ -123,7 +128,7 @@ export function OrderForm({
       className="mt-4 space-y-4"
     >
       <input suppressHydrationWarning type="hidden" name="date" value={date} />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         <div>
           <label className="block text-xs font-medium text-brand-brown-light">
             Building
@@ -184,12 +189,28 @@ export function OrderForm({
           </label>
           <select suppressHydrationWarning
             name="paymentMode"
-            defaultValue="Cash"
+            defaultValue={DEFAULT_PAYMENT_MODE}
             className="mt-1 w-full rounded-md border border-brand-tan px-3 py-2 text-sm"
           >
             {PAYMENT_MODES.map((mode) => (
               <option key={mode} value={mode}>
                 {mode}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-brand-brown-light">
+            Ordered via
+          </label>
+          <select suppressHydrationWarning
+            name="orderSource"
+            defaultValue={DEFAULT_ORDER_SOURCE}
+            className="mt-1 w-full rounded-md border border-brand-tan px-3 py-2 text-sm"
+          >
+            {ORDER_SOURCES.map((source) => (
+              <option key={source} value={source}>
+                {source}
               </option>
             ))}
           </select>
@@ -257,36 +278,12 @@ export function OrderForm({
                   and without this they'd silently overflow off-screen with
                   no way to reach them (no horizontal scroll on this list). */}
               <span className="flex w-full flex-wrap items-center gap-2 pl-6 sm:w-auto sm:flex-nowrap sm:pl-0">
-                <span className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label={`Decrease quantity for ${item.name}`}
-                    onClick={() => handleQuantityChange(item, Math.max(1, draft.quantity - 1))}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-brand-tan text-brand-brown hover:bg-brand-cream"
-                  >
-                    −
-                  </button>
-                  <input suppressHydrationWarning
-                    type="number"
-                    name={`quantity_${item.id}`}
-                    min="1"
-                    step="1"
-                    value={draft.quantity}
-                    onChange={(e) =>
-                      handleQuantityChange(item, Number(e.target.value) || 1)
-                    }
-                    className="w-12 rounded-md border border-brand-tan px-1 py-1 text-center text-sm"
-                    title="Quantity"
-                  />
-                  <button
-                    type="button"
-                    aria-label={`Increase quantity for ${item.name}`}
-                    onClick={() => handleQuantityChange(item, draft.quantity + 1)}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-brand-tan text-brand-brown hover:bg-brand-cream"
-                  >
-                    +
-                  </button>
-                </span>
+                <QuantityStepper
+                  name={`quantity_${item.id}`}
+                  value={draft.quantity}
+                  onChange={(quantity) => handleQuantityChange(item, quantity)}
+                  itemLabel={item.name}
+                />
                 <label
                   className="flex items-center gap-1 text-[11px] text-brand-brown-light"
                   title="Check to sell this item at a discounted price"

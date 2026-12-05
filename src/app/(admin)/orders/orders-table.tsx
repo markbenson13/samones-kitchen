@@ -13,7 +13,9 @@ import {
   compareValues,
   type SortState,
 } from "@/components/sortable-header";
-import { PaymentModeSelect } from "./payment-mode-select";
+import { ORDER_SOURCES, PAYMENT_MODES } from "@/lib/order-options";
+import { BatchFieldSelect } from "./batch-field-select";
+import { QuantityStepper } from "./quantity-stepper";
 import { DeliveryStatusSelect } from "./delivery-status-select";
 import { useToast, withToast } from "@/components/toast";
 import { Combobox } from "@/components/combobox";
@@ -21,6 +23,10 @@ import { BUILDINGS, buildingCode, parseCustomerName } from "./building-codes";
 import { ReceiptModal } from "./receipt-modal";
 
 type FoodItemOption = { id: string; name: string; sellingPrice: string };
+
+// Same height as the other py-2 inputs in the inline edit/add rows.
+const STEPPER_INPUT_CLASS =
+  "w-14 rounded-md border border-brand-tan px-1 py-2 text-center text-sm";
 
 type OrderItemRow = {
   id: string;
@@ -44,7 +50,7 @@ function EditOrderItemRow({
   updateOrderItem: (formData: FormData) => void | Promise<void>;
 }) {
   const [foodItemId, setFoodItemId] = useState(item.foodItemId);
-  const [quantity, setQuantity] = useState(String(item.quantity));
+  const [quantity, setQuantity] = useState(item.quantity);
   const [isSale, setIsSale] = useState(item.isSale);
   const [price, setPrice] = useState(String(item.unitPrice));
   const toast = useToast();
@@ -83,7 +89,7 @@ function EditOrderItemRow({
   return (
     <tr className="border-t border-brand-tan bg-brand-cream/40">
       <td />
-      <td colSpan={7} className="px-4 py-3 pl-8">
+      <td colSpan={8} className="px-4 py-3 pl-8">
         <form suppressHydrationWarning
           action={async (formData) => {
             const ok = await withToast(
@@ -118,16 +124,15 @@ function EditOrderItemRow({
             <label className="block text-xs font-medium text-brand-brown-light">
               Quantity
             </label>
-            <input suppressHydrationWarning
-              name="quantity"
-              type="number"
-              min="1"
-              step="1"
-              required
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className="mt-1 w-20 rounded-md border border-brand-tan px-3 py-2 text-sm"
-            />
+            <div className="mt-1">
+              <QuantityStepper
+                name="quantity"
+                value={quantity}
+                onChange={setQuantity}
+                inputClassName={STEPPER_INPUT_CLASS}
+                buttonClassName="h-9 w-9"
+              />
+            </div>
           </div>
           <div>
             <label className="flex items-center gap-1 text-xs font-medium text-brand-brown-light">
@@ -182,7 +187,7 @@ function AddItemToOrderRow({
   addOrderItem: (formData: FormData) => void | Promise<void>;
 }) {
   const [foodItemId, setFoodItemId] = useState(options[0]?.id ?? "");
-  const [quantity, setQuantity] = useState("1");
+  const [quantity, setQuantity] = useState(1);
   const [isSale, setIsSale] = useState(false);
   const [price, setPrice] = useState(options[0]?.sellingPrice ?? "0");
   const toast = useToast();
@@ -207,7 +212,7 @@ function AddItemToOrderRow({
     return (
       <tr className="border-t border-brand-tan bg-brand-cream/40">
         <td />
-        <td colSpan={7} className="px-4 py-3 pl-8 text-sm text-brand-brown-light">
+        <td colSpan={8} className="px-4 py-3 pl-8 text-sm text-brand-brown-light">
           No menu items available to add for this day.{" "}
           <button
             type="button"
@@ -224,7 +229,7 @@ function AddItemToOrderRow({
   return (
     <tr className="border-t border-brand-tan bg-brand-cream/40">
       <td />
-      <td colSpan={7} className="px-4 py-3 pl-8">
+      <td colSpan={8} className="px-4 py-3 pl-8">
         <form suppressHydrationWarning
           action={async (formData) => {
             const ok = await withToast(
@@ -259,16 +264,15 @@ function AddItemToOrderRow({
             <label className="block text-xs font-medium text-brand-brown-light">
               Quantity
             </label>
-            <input suppressHydrationWarning
-              name="quantity"
-              type="number"
-              min="1"
-              step="1"
-              required
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className="mt-1 w-20 rounded-md border border-brand-tan px-3 py-2 text-sm"
-            />
+            <div className="mt-1">
+              <QuantityStepper
+                name="quantity"
+                value={quantity}
+                onChange={setQuantity}
+                inputClassName={STEPPER_INPUT_CLASS}
+                buttonClassName="h-9 w-9"
+              />
+            </div>
           </div>
           <div>
             <label className="flex items-center gap-1 text-xs font-medium text-brand-brown-light">
@@ -417,6 +421,7 @@ type Batch = {
   paymentStatus: string;
   deliveryStatus: string;
   paymentMode: string;
+  orderSource: string | null;
   deliveryNote: string | null;
   totalAmount: number;
   items: OrderItemRow[];
@@ -428,7 +433,7 @@ type Group = {
   batches: Batch[];
 };
 
-type SortKey = "customer" | "payment" | "delivery" | "mode";
+type SortKey = "customer" | "payment" | "delivery" | "mode" | "source";
 
 function sortBatches(batches: Batch[], sort: SortState<SortKey>) {
   if (!sort) return batches;
@@ -450,6 +455,8 @@ function sortBatches(batches: Batch[], sort: SortState<SortKey>) {
         return sign * compareValues(a.deliveryStatus, b.deliveryStatus);
       case "mode":
         return sign * compareValues(a.paymentMode, b.paymentMode);
+      case "source":
+        return sign * compareValues(a.orderSource ?? "", b.orderSource ?? "");
     }
   });
 }
@@ -459,6 +466,7 @@ export function OrdersTable({
   toggleOrderPaymentStatus,
   updateOrderDeliveryStatus,
   updateOrderPaymentMode,
+  updateOrderSource,
   updateOrderCustomerName,
   updateOrderDeliveryNote,
   updateOrderItem,
@@ -478,6 +486,7 @@ export function OrdersTable({
   ) => void | Promise<void>;
   updateOrderDeliveryStatus: (formData: FormData) => void | Promise<void>;
   updateOrderPaymentMode: (formData: FormData) => void | Promise<void>;
+  updateOrderSource: (formData: FormData) => void | Promise<void>;
   updateOrderCustomerName: (formData: FormData) => void | Promise<void>;
   updateOrderDeliveryNote: (formData: FormData) => void | Promise<void>;
   updateOrderItem: (formData: FormData) => void | Promise<void>;
@@ -618,9 +627,15 @@ export function OrdersTable({
           ) : null
         }
       />
-      <div className="overflow-x-auto">
+      {/* The sticky header sticks to the nearest scroll container, and
+          horizontal scrolling (needed on phones) makes this wrapper that
+          container. So it also scrolls vertically, capped at the viewport
+          height: once the page brings the table into view, scrolling keeps
+          the header pinned at the top. It hands back to the page at either
+          end (scroll chaining). */}
+      <div className="max-h-[calc(100dvh-5rem)] overflow-auto md:max-h-[calc(100dvh-2rem)]">
       <table className="w-full text-left text-sm">
-      <thead className="bg-brand-cream text-xs uppercase text-brand-brown-light">
+      <thead className="sticky top-0 z-20 bg-brand-cream text-xs uppercase text-brand-brown-light shadow-[0_1px_0_0_var(--color-brand-tan)]">
         <tr>
           <th className="px-4 py-3">
             <input suppressHydrationWarning
@@ -657,6 +672,12 @@ export function OrdersTable({
             currentSort={sort}
             onSort={(key) => setSort(nextSortState(sort, key))}
           />
+          <SortableHeader
+            label="Source"
+            sortKey="source"
+            currentSort={sort}
+            onSort={(key) => setSort(nextSortState(sort, key))}
+          />
           <th className="px-4 py-3" />
         </tr>
       </thead>
@@ -673,7 +694,7 @@ export function OrdersTable({
           }
           labelColSpan={3}
           subtotal={null}
-          trailingColSpan={5}
+          trailingColSpan={6}
         >
           {group.batches.map((batch) => (
             <Fragment key={batch.key}>
@@ -747,7 +768,7 @@ export function OrdersTable({
                   />
                 </td>
                 <td className="px-4 py-2">
-                  <PaymentModeSelect
+                  <BatchFieldSelect
                     action={async (formData) => {
                       await withToast(
                         toast,
@@ -756,7 +777,26 @@ export function OrdersTable({
                       );
                     }}
                     groupKey={batch.key}
+                    name="paymentMode"
+                    options={PAYMENT_MODES}
                     defaultValue={batch.paymentMode}
+                    ariaLabel={`Mode of payment for ${batch.customerName}`}
+                  />
+                </td>
+                <td className="px-4 py-2">
+                  <BatchFieldSelect
+                    action={async (formData) => {
+                      await withToast(
+                        toast,
+                        () => updateOrderSource(formData),
+                        "Order source updated."
+                      );
+                    }}
+                    groupKey={batch.key}
+                    name="orderSource"
+                    options={ORDER_SOURCES}
+                    defaultValue={batch.orderSource}
+                    ariaLabel={`Where ${batch.customerName} ordered from`}
                   />
                 </td>
                 <td className="px-4 py-2 text-right">
@@ -849,7 +889,7 @@ export function OrdersTable({
                     <td className="px-4 py-3 text-brand-brown-light">
                       {formatMoney(order.totalAmount)}
                     </td>
-                    <td colSpan={3} />
+                    <td colSpan={4} />
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-3">
                         <button
