@@ -14,6 +14,7 @@ import {
   PiggyBank,
   Wrench,
   Truck,
+  Lightbulb,
 } from "lucide-react";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -30,6 +31,7 @@ const NAV_GROUPS: { label: string | null; links: NavItem[] }[] = [
       { href: "/market-costs", label: "Market Costs", icon: ShoppingBasket },
       { href: "/sales", label: "Sales", icon: Receipt },
       { href: "/inventory", label: "Inventory", icon: Package },
+      { href: "/insights", label: "Insights", icon: Lightbulb },
     ],
   },
   {

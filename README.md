@@ -26,6 +26,10 @@ An admin web app for running a home-cooked Filipino food (ulam) selling and cate
   "Market supplies"). The app remembers what each ingredient is bought for, so tags fill themselves and only
   amounts change. Rice, Utensils, Inventory-tracked desserts, old "sale" copies and a day's Sale-only leftovers
   aren't offered as dishes. The table groups each day by dish
+- **Insights** — kitchen planning for a date range (last 90 days by default), by category: **Leftovers** (tubs left
+  over per dish, how many were later sold at the Sale price, and the value never sold), **What to cook** (a suggested
+  number of tubs per dish from its last 6 cooked days — more if it sells out early in the day, the same if it
+  only sells out late, less if it keeps having leftovers), and **Days of the week** (average sales/orders per weekday and its best-selling dishes)
 - **Expenses** — log other business costs (gas, packaging, delivery, etc.), categorized (Gas/Fuel, Packaging,
   Transportation, Supplies/Equipment, Utilities, Marketing, Withdrawal, Personal Use, Other), with batch category
   edits across selected rows
@@ -34,8 +38,9 @@ An admin web app for running a home-cooked Filipino food (ulam) selling and cate
   separate from money actually spent
 - **Food Items** — set cost price / selling price per dish, active/inactive status
 - **Dashboard** — totals and a daily chart for a date range, an independent "Right now" day snapshot (today's
-  sales, net income, unpaid orders, pending deliveries), Top 10 food items / Top customers, and **Cost & profit per
-  dish** (dish-tagged market costs vs. that dish's sales, with shared costs split by sales)
+  sales, net income, unpaid orders, pending deliveries), and all-time rankings: Top food items (**By revenue**, or
+  **Fastest sellers** — earliest typical sell-out time, desserts excluded) and Top customers (10 shown, "Show all"
+  for the rest). Profit per dish is on the Sales page (Cost / Net income columns)
 - **Users** — multi-user access with an approval gate (see Authentication below)
 - **Dev tools** (local `npm run dev` only — the page 404s in production) — import production's data into the dev
   database: preview row counts, then replace dev's data in one transaction (production is only read). Dev logins
