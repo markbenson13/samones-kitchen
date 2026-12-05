@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { CollapsibleSection } from "@/components/collapsible-section";
 import { MarketCostForm, type EditingCost } from "./market-cost-form";
 import { MarketCostsTable } from "./market-costs-table";
+import type { MarketListRow } from "@/lib/market-list";
 
 type CostRow = {
   id: string;
@@ -17,6 +18,8 @@ type Group = { key: string; label: string; items: CostRow[]; subtotal: number };
 export function MarketCostsSection({
   action,
   createAction,
+  scanAction,
+  scanEnabled,
   defaultDate,
   groups,
   deleteAction,
@@ -28,6 +31,8 @@ export function MarketCostsSection({
 }: {
   action: (formData: FormData) => void | Promise<void>;
   createAction: (formData: FormData) => void | Promise<void>;
+  scanAction: (formData: FormData) => Promise<MarketListRow[]>;
+  scanEnabled: boolean;
   defaultDate: string;
   groups: Group[];
   deleteAction: (id: string) => void | Promise<void>;
@@ -59,6 +64,8 @@ export function MarketCostsSection({
         <MarketCostForm
           action={action}
           createAction={createAction}
+          scanAction={scanAction}
+          scanEnabled={scanEnabled}
           defaultDate={defaultDate}
           editingCost={editingCost}
           onCancelEdit={() => handleOpenChange(false)}

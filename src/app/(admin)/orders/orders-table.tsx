@@ -25,6 +25,11 @@ import { STICKY_TABLE_WRAPPER, STICKY_THEAD } from "@/components/sticky-table";
 
 type FoodItemOption = { id: string; name: string; sellingPrice: string };
 
+// Inline edit/add rows sit under the checkbox column and span every other
+// column, so their background reaches the table's right edge. Update this when
+// adding or removing a column.
+const INLINE_ROW_SPAN = 9;
+
 // Same height as the other py-2 inputs in the inline edit/add rows.
 const STEPPER_INPUT_CLASS =
   "w-14 rounded-md border border-brand-tan px-1 py-2 text-center text-sm";
@@ -90,7 +95,7 @@ function EditOrderItemRow({
   return (
     <tr className="border-t border-brand-tan bg-brand-cream/40">
       <td />
-      <td colSpan={8} className="px-4 py-3 pl-8">
+      <td colSpan={INLINE_ROW_SPAN} className="px-4 py-3 pl-8">
         <form suppressHydrationWarning
           action={async (formData) => {
             const ok = await withToast(
@@ -213,7 +218,7 @@ function AddItemToOrderRow({
     return (
       <tr className="border-t border-brand-tan bg-brand-cream/40">
         <td />
-        <td colSpan={8} className="px-4 py-3 pl-8 text-sm text-brand-brown-light">
+        <td colSpan={INLINE_ROW_SPAN} className="px-4 py-3 pl-8 text-sm text-brand-brown-light">
           No menu items available to add for this day.{" "}
           <button
             type="button"
@@ -230,7 +235,7 @@ function AddItemToOrderRow({
   return (
     <tr className="border-t border-brand-tan bg-brand-cream/40">
       <td />
-      <td colSpan={8} className="px-4 py-3 pl-8">
+      <td colSpan={INLINE_ROW_SPAN} className="px-4 py-3 pl-8">
         <form suppressHydrationWarning
           action={async (formData) => {
             const ok = await withToast(
@@ -340,7 +345,7 @@ function EditCustomerRow({
   return (
     <tr className="border-t border-brand-tan bg-brand-cream/40">
       <td />
-      <td colSpan={3} className="px-4 py-3 pl-8">
+      <td colSpan={INLINE_ROW_SPAN} className="px-4 py-3 pl-8">
         <form suppressHydrationWarning
           action={async (formData) => {
             const nextCustomerName = `${buildingCode(building)}-${unitNumber.trim()}`;

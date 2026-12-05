@@ -10,7 +10,8 @@ An admin web app for running a home-cooked Filipino food (ulam) selling and cate
 - **Inventory** — stock counts for items made in a batch and sold down over several days (currently desserts),
   instead of made-and-sold-fresh daily like the rest of the menu; restock when a new batch is made, and a sale
   (from here, or from a customer order) draws down the same stock and still logs onto Sales/Dashboard
-- **Market Costs** — log a market trip's ingredients/supplies, one or several items at once
+- **Market Costs** — log a market trip's ingredients/supplies, one or several items at once, or fill the form from a
+  photo of the handwritten list (**Scan list**, via Google Gemini) or pasted text (**Paste list**, one item per line)
 - **Expenses** — log other business costs (gas, packaging, delivery, etc.), categorized (Gas/Fuel, Packaging,
   Transportation, Supplies/Equipment, Utilities, Marketing, Withdrawal, Personal Use, Other), with batch category
   edits across selected rows
@@ -49,6 +50,9 @@ Copy `.env.example` to `.env` and fill in:
 
 - `DATABASE_URL` / `DIRECT_URL` — from your Postgres provider
 - `AUTH_SECRET` — generate with `npx auth secret`
+- `GEMINI_API_KEY` (optional) — enables **Scan list** on Market Costs; a free key from Google AI Studio
+  (aistudio.google.com → Get API key; a Gemini app subscription does not include one). `GEMINI_MODEL` optionally
+  overrides the model (default `gemini-3.5-flash-lite`)
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (optional) — enables "Sign in with Google" on the login page; see
   the comments in `.env.example` for the redirect URI and approval-gate behavior
 

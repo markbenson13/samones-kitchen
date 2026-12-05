@@ -4,6 +4,8 @@ import { useState } from "react";
 import { SubmitButton } from "@/components/submit-button";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { useToast, withToast } from "@/components/toast";
+import type { MarketListRow } from "@/lib/market-list";
+import { MarketListImport } from "./market-list-import";
 
 export type EditingCost = {
   id: string;
@@ -18,6 +20,8 @@ const emptyRow: Row = { description: "", amount: "" };
 export function MarketCostForm({
   action,
   createAction,
+  scanAction,
+  scanEnabled,
   defaultDate,
   editingCost,
   onCancelEdit,
@@ -27,6 +31,10 @@ export function MarketCostForm({
   // submission — separate from `action` (upsertMarketCost), which only ever
   // edits the single existing row loaded into the form below.
   createAction: (formData: FormData) => void | Promise<void>;
+  // Reads a photo of the market list into rows (Gemini); only offered when
+  // GEMINI_API_KEY is set. Paste list works either way.
+  scanAction: (formData: FormData) => Promise<MarketListRow[]>;
+  scanEnabled: boolean;
   defaultDate: string;
   editingCost?: EditingCost | null;
   onCancelEdit?: () => void;
@@ -77,6 +85,16 @@ export function MarketCostForm({
 
   function addRow() {
     setRows((prev) => [...prev, { ...emptyRow }]);
+  }
+
+  // Scanned/pasted rows replace any blank rows and go after rows the admin
+  // already typed, so importing never overwrites manual entries.
+  function addImportedRows(imported: Row[]) {
+    setRows((prev) => {
+      const kept = prev.filter((row) => row.description.trim() || row.amount.trim());
+      const next = [...kept, ...imported];
+      return next.length > 0 ? next : [{ ...emptyRow }];
+    });
   }
 
   function removeRow(index: number) {
@@ -190,6 +208,12 @@ export function MarketCostForm({
           Applies to every item below — log a whole market trip at once.
         </p>
       </div>
+
+      <MarketListImport
+        scanEnabled={scanEnabled}
+        scanAction={scanAction}
+        onRows={addImportedRows}
+      />
 
       <div className="space-y-2">
         {rows.map((row, i) => (

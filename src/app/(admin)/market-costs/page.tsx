@@ -10,12 +10,14 @@ import {
 import {
   upsertMarketCost,
   createMarketCosts,
+  scanMarketList,
   deleteMarketCost,
   deleteMarketCosts,
 } from "@/app/actions/market-costs";
 import { SubmitButton } from "@/components/submit-button";
 import { Pagination } from "@/components/pagination";
 import { FilterForm } from "@/components/filter-form";
+import { isGeminiScanEnabled } from "@/lib/gemini-scan";
 import { MarketCostsSection } from "./market-costs-section";
 
 const DEFAULT_RANGE_DAYS = 30;
@@ -165,6 +167,8 @@ export default async function MarketCostsPage({
       <MarketCostsSection
         action={upsertMarketCost}
         createAction={createMarketCosts}
+        scanAction={scanMarketList}
+        scanEnabled={isGeminiScanEnabled()}
         defaultDate={toDateInputValue(new Date())}
         groups={groups.map((group) => ({
           ...group,

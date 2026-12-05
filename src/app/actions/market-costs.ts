@@ -3,7 +3,15 @@
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { parseDateInput } from "@/lib/date";
+import { scanMarketListPhoto } from "@/lib/gemini-scan";
+import type { MarketListRow } from "@/lib/market-list";
 import { revalidatePath } from "next/cache";
+
+// Keep in sync with experimental.serverActions.bodySizeLimit in
+// next.config.ts. The browser shrinks photos first, so they're normally far
+// smaller than this.
+const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
 
 async function requireAdmin() {
   const session = await auth();
@@ -64,6 +72,18 @@ export async function createMarketCosts(formData: FormData) {
 
   revalidatePath("/market-costs");
   revalidatePath("/dashboard");
+}
+
+// Reads a photo of a market list into rows for the add form. Saves nothing:
+// the admin reviews the rows and submits them through createMarketCosts.
+export async function scanMarketList(formData: FormData): Promise<MarketListRow[]> {
+  await requireAdmin();
+  const photo = formData.get("photo");
+  if (!(photo instanceof File) || photo.size === 0) throw new Error("Choose a photo of the list");
+  if (photo.size > MAX_PHOTO_BYTES) throw new Error("That photo is too large — try a smaller one");
+  const mimeType = photo.type || "image/jpeg";
+  if (!PHOTO_TYPES.includes(mimeType)) throw new Error("That file isn't a supported photo");
+  return scanMarketListPhoto(new Uint8Array(await photo.arrayBuffer()), mimeType);
 }
 
 export async function deleteMarketCost(id: string) {
