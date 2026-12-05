@@ -5,6 +5,12 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { parseDateInput } from "@/lib/date";
+import {
+  DEFAULT_ORDER_SOURCE,
+  DEFAULT_PAYMENT_MODE,
+  isOrderSource,
+  isPaymentMode,
+} from "@/lib/order-options";
 import { revalidatePath } from "next/cache";
 
 async function requireAdmin() {
@@ -142,7 +148,7 @@ async function removeSaleCarryover(
 // it). If quantity later exceeds quantityMade, that's an intentional signal
 // — SalesTable already renders it as a red "leftover", nudging the admin to
 // go correct Tubs made, not a state to prevent.
-async function addRegularContribution(
+export async function addRegularContribution(
   foodItemId: string,
   date: Date,
   quantity: number,
@@ -211,16 +217,34 @@ async function removeRegularContribution(
   });
 }
 
+// No-op for a food item that isn't inventory-tracked (no Inventory row
+// exists for it) — updateMany simply affects 0 rows, so Orders stays
+// agnostic about which items happen to be tracked. Allowed to go negative
+// (an oversold item becomes a visible red flag to restock/correct, not a
+// state this blocks) — this is an automatic side effect of placing an
+// order, not the deliberate "Sell" action on the Inventory page itself,
+// which does validate against available stock.
+export async function adjustInventoryStock(foodItemId: string, delta: number) {
+  await prisma.inventory.updateMany({
+    where: { foodItemId },
+    data: { stock: { increment: delta } },
+  });
+}
+
 export async function createOrder(formData: FormData) {
   await requireAdmin();
 
   const customerName = String(formData.get("customerName") ?? "").trim();
   const paymentStatus = String(formData.get("paymentStatus") ?? "Unpaid");
   const deliveryStatus = String(formData.get("deliveryStatus") ?? "Pending");
-  const paymentMode = String(formData.get("paymentMode") ?? "Cash");
+  const paymentMode = String(formData.get("paymentMode") ?? DEFAULT_PAYMENT_MODE);
+  const orderSource = String(formData.get("orderSource") ?? DEFAULT_ORDER_SOURCE);
+  const deliveryNote = String(formData.get("deliveryNote") ?? "").trim() || null;
   const dateStr = String(formData.get("date") ?? "");
 
   if (!customerName) throw new Error("Customer name / unit is required");
+  if (!isPaymentMode(paymentMode)) throw new Error("Invalid mode of payment");
+  if (!isOrderSource(orderSource)) throw new Error("Invalid order source");
 
   // A customer can order more than one ulam in a single submission — each
   // checked item becomes its own Order row, sharing one orderGroupId so the
@@ -275,6 +299,8 @@ export async function createOrder(formData: FormData) {
       paymentStatus,
       deliveryStatus,
       paymentMode,
+      orderSource,
+      deliveryNote,
       date,
       orderGroupId,
     })),
@@ -287,11 +313,13 @@ export async function createOrder(formData: FormData) {
     } else {
       await addRegularContribution(foodItemId, date, quantity, unitPrice);
     }
+    await adjustInventoryStock(foodItemId, -quantity);
   }
 
   revalidatePath("/orders");
   revalidatePath("/sales");
   revalidatePath("/dashboard");
+  revalidatePath("/inventory");
 }
 
 // Adds one more line item to an already-placed order — for when a customer's
@@ -324,8 +352,9 @@ export async function addOrderItem(formData: FormData) {
   }
 
   // Copy the batch's shared fields (customer, date, payment/delivery
-  // status, mode) from an existing row in it onto the new item, so it joins
-  // the same order rather than looking like a separate one.
+  // status, mode, delivery note) from an existing row in it onto the new
+  // item, so it joins the same order rather than looking like a separate
+  // one.
   const existing = await prisma.order.findFirst({ where: groupWhere(groupKey) });
   if (!existing) throw new Error("Order not found");
 
@@ -346,6 +375,8 @@ export async function addOrderItem(formData: FormData) {
       paymentStatus: existing.paymentStatus,
       deliveryStatus: existing.deliveryStatus,
       paymentMode: existing.paymentMode,
+      orderSource: existing.orderSource,
+      deliveryNote: existing.deliveryNote,
       date: existing.date,
       // A legacy singleton row (no orderGroupId of its own) uses its own id
       // as its group key — assigning that same value here is what actually
@@ -359,10 +390,12 @@ export async function addOrderItem(formData: FormData) {
   } else {
     await addRegularContribution(foodItemId, existing.date, quantity, unitPrice);
   }
+  await adjustInventoryStock(foodItemId, -quantity);
 
   revalidatePath("/orders");
   revalidatePath("/sales");
   revalidatePath("/dashboard");
+  revalidatePath("/inventory");
 }
 
 // Edits a single order line item's food item, quantity, and sale price in
@@ -431,6 +464,8 @@ export async function updateOrderItem(formData: FormData) {
   } else {
     await addRegularContribution(foodItemId, old.date, quantity, unitPrice);
   }
+  await adjustInventoryStock(old.foodItemId, old.quantity);
+  await adjustInventoryStock(foodItemId, -quantity);
   // Note: restoreRegularMade doesn't mirror reduceRegularMade's floor, so a
   // floor-limited original transfer can over-restore here on a full
   // sale->not-sale edit — same pre-existing asymmetry plain deleteOrder has
@@ -439,6 +474,7 @@ export async function updateOrderItem(formData: FormData) {
   revalidatePath("/orders");
   revalidatePath("/sales");
   revalidatePath("/dashboard");
+  revalidatePath("/inventory");
 }
 
 export async function toggleOrderPaymentStatus(
@@ -455,7 +491,7 @@ export async function toggleOrderPaymentStatus(
 
 // Not exported — a "use server" file's exports must all be async functions,
 // so this can't be shared directly with the client-side <select> (which
-// keeps its own identical copy, same as PaymentModeSelect's PAYMENT_MODES).
+// keeps its own identical copy).
 const DELIVERY_STATUSES = ["Pending", "For dispatch", "Delivered"] as const;
 
 // A <select> (3 states), not a toggle button like payment status above —
@@ -521,12 +557,57 @@ export async function bulkUpdateDeliveryStatus(
 export async function updateOrderPaymentMode(formData: FormData) {
   await requireAdmin();
   const groupKey = String(formData.get("groupKey") ?? "");
-  const paymentMode = String(formData.get("paymentMode") ?? "Cash");
+  const paymentMode = String(formData.get("paymentMode") ?? DEFAULT_PAYMENT_MODE);
+  if (!isPaymentMode(paymentMode)) throw new Error("Invalid mode of payment");
   await prisma.order.updateMany({
     where: groupWhere(groupKey),
     data: { paymentMode },
   });
   revalidatePath("/orders");
+}
+
+// Where the customer placed the order (Viber/Facebook) — whole-batch
+// update, same as payment mode above.
+export async function updateOrderSource(formData: FormData) {
+  await requireAdmin();
+  const groupKey = String(formData.get("groupKey") ?? "");
+  const orderSource = String(formData.get("orderSource") ?? "");
+  if (!isOrderSource(orderSource)) throw new Error("Invalid order source");
+  await prisma.order.updateMany({
+    where: groupWhere(groupKey),
+    data: { orderSource },
+  });
+  revalidatePath("/orders");
+}
+
+// Free-text delivery coordination note (e.g. "Deliver at 1pm", "Lobby
+// meetup") — whole-batch update, same as payment mode/status above.
+export async function updateOrderDeliveryNote(formData: FormData) {
+  await requireAdmin();
+  const groupKey = String(formData.get("groupKey") ?? "");
+  const deliveryNote = String(formData.get("deliveryNote") ?? "").trim() || null;
+  await prisma.order.updateMany({
+    where: groupWhere(groupKey),
+    data: { deliveryNote },
+  });
+  revalidatePath("/orders");
+}
+
+// Fixes a mistyped building/unit after the fact — every row in the batch
+// shares one customerName, so this is a whole-batch update, same as
+// payment/delivery/mode above, not a per-item one.
+export async function updateOrderCustomerName(formData: FormData) {
+  await requireAdmin();
+  const groupKey = String(formData.get("groupKey") ?? "");
+  const customerName = String(formData.get("customerName") ?? "").trim();
+  if (!groupKey) throw new Error("Missing order");
+  if (!customerName) throw new Error("Customer name / unit is required");
+  await prisma.order.updateMany({
+    where: groupWhere(groupKey),
+    data: { customerName },
+  });
+  revalidatePath("/orders");
+  revalidatePath("/dashboard");
 }
 
 async function reverseOrderContribution(order: {
@@ -551,6 +632,7 @@ async function reverseOrderContribution(order: {
       Number(order.unitPrice)
     );
   }
+  await adjustInventoryStock(order.foodItemId, order.quantity);
 }
 
 export async function deleteOrder(id: string) {
@@ -560,6 +642,7 @@ export async function deleteOrder(id: string) {
   revalidatePath("/orders");
   revalidatePath("/sales");
   revalidatePath("/dashboard");
+  revalidatePath("/inventory");
 }
 
 // Shared by deleteOrders (by id list) and deleteOrderBatch (by group) —
@@ -575,6 +658,7 @@ async function deleteOrdersWhere(where: Prisma.OrderWhereInput) {
   revalidatePath("/orders");
   revalidatePath("/sales");
   revalidatePath("/dashboard");
+  revalidatePath("/inventory");
 }
 
 export async function deleteOrders(ids: string[]) {

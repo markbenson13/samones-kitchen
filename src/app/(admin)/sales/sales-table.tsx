@@ -7,12 +7,14 @@ import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { BulkDeleteBar } from "@/components/bulk-delete-bar";
 import { CollapsibleGroup } from "@/components/collapsible-group";
 import { useToast, withToast } from "@/components/toast";
+import { categoryRank } from "@/lib/menu-order";
 import {
   SortableHeader,
   nextSortState,
   compareValues,
   type SortState,
 } from "@/components/sortable-header";
+import { STICKY_TABLE_WRAPPER, STICKY_THEAD } from "@/components/sticky-table";
 
 type SaleRow = {
   id: string;
@@ -24,6 +26,7 @@ type SaleRow = {
   totalAmount: string;
   isSale: boolean;
   foodItemName: string;
+  foodItemCategory: string | null;
   date: string;
 };
 
@@ -43,7 +46,17 @@ type SortKey =
   | "total";
 
 function sortItems(items: SaleRow[], sort: SortState<SortKey>) {
-  if (!sort) return items;
+  if (!sort) {
+    // Default order: Main Dishes, then Soups, then Sides, then Desserts —
+    // not whatever order the rows happened to be created/fetched in.
+    return [...items].sort((a, b) => {
+      const rankDiff =
+        categoryRank(a.foodItemCategory) - categoryRank(b.foodItemCategory);
+      return rankDiff !== 0
+        ? rankDiff
+        : a.foodItemName.localeCompare(b.foodItemName);
+    });
+  }
   const { key, dir } = sort;
   const sign = dir === "asc" ? 1 : -1;
   return [...items].sort((a, b) => {
@@ -129,9 +142,9 @@ export function SalesTable({
   return (
     <>
       <BulkDeleteBar count={selected.size} action={handleBulkDelete} />
-      <div className="overflow-x-auto">
+      <div className={STICKY_TABLE_WRAPPER}>
       <table className="w-full text-left text-sm">
-      <thead className="bg-brand-cream text-xs uppercase text-brand-brown-light">
+      <thead className={STICKY_THEAD}>
         <tr>
           <th className="px-4 py-3">
             <input suppressHydrationWarning

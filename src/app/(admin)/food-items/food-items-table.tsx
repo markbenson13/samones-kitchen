@@ -13,6 +13,7 @@ import {
   compareValues,
   type SortState,
 } from "@/components/sortable-header";
+import { STICKY_TABLE_WRAPPER, STICKY_THEAD } from "@/components/sticky-table";
 
 type FoodItemRow = {
   id: string;
@@ -104,9 +105,9 @@ export function FoodItemsTable({
   return (
     <>
       <BulkDeleteBar count={selected.size} action={handleBulkDelete} />
-      <div className="overflow-x-auto">
+      <div className={STICKY_TABLE_WRAPPER}>
       <table className="w-full text-left text-sm">
-        <thead className="bg-brand-cream text-xs uppercase text-brand-brown-light">
+        <thead className={STICKY_THEAD}>
         <tr>
           <th className="px-4 py-3">
             <input suppressHydrationWarning

@@ -53,6 +53,46 @@ export async function addToDailyMenu(formData: FormData) {
   if (isNewFoodItem) revalidatePath("/food-items");
 }
 
+const DEFAULT_MENU_ITEM_NAME = "Rice";
+
+// Seeds "Rice" onto a day's menu the first time that day is touched, so the
+// admin doesn't have to re-add it by hand every single day. Only called by
+// the Orders page, and only once its own already-fetched DailyMenu window
+// shows nothing for that day yet — deliberately not re-checking here, so a
+// day that already has a menu (the common case after day one) costs zero
+// extra round trips. Deliberately removing Rice for one day sticks (this is
+// never called again for a day with anything already on its menu). Returns
+// the created row so the caller can reflect it immediately without a second
+// fetch.
+export async function ensureDefaultMenuForDate(date: Date) {
+  await requireAdmin();
+
+  let foodItem = await prisma.foodItem.findFirst({
+    where: { name: { equals: DEFAULT_MENU_ITEM_NAME, mode: "insensitive" } },
+  });
+  if (!foodItem) {
+    foodItem = await prisma.foodItem.create({
+      data: { name: DEFAULT_MENU_ITEM_NAME, costPrice: 0, sellingPrice: 0 },
+    });
+  }
+
+  const entry = await prisma.dailyMenu.upsert({
+    where: { date_foodItemId: { date, foodItemId: foodItem.id } },
+    create: { date, foodItemId: foodItem.id },
+    update: {},
+  });
+
+  return {
+    dailyMenuId: entry.id,
+    foodItem: {
+      id: foodItem.id,
+      name: foodItem.name,
+      sellingPrice: foodItem.sellingPrice.toString(),
+      category: foodItem.category,
+    },
+  };
+}
+
 export async function removeFromDailyMenu(id: string) {
   await requireAdmin();
   await prisma.dailyMenu.delete({ where: { id } });

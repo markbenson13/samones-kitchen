@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil, Receipt as ReceiptIcon, Trash2 } from "lucide-react";
 import { formatMoney } from "@/lib/money";
 import { SubmitButton } from "@/components/submit-button";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
@@ -13,11 +13,21 @@ import {
   compareValues,
   type SortState,
 } from "@/components/sortable-header";
-import { PaymentModeSelect } from "./payment-mode-select";
+import { ORDER_SOURCES, PAYMENT_MODES } from "@/lib/order-options";
+import { BatchFieldSelect } from "./batch-field-select";
+import { QuantityStepper } from "./quantity-stepper";
 import { DeliveryStatusSelect } from "./delivery-status-select";
 import { useToast, withToast } from "@/components/toast";
+import { Combobox } from "@/components/combobox";
+import { BUILDINGS, buildingCode, parseCustomerName } from "./building-codes";
+import { ReceiptModal } from "./receipt-modal";
+import { STICKY_TABLE_WRAPPER, STICKY_THEAD } from "@/components/sticky-table";
 
 type FoodItemOption = { id: string; name: string; sellingPrice: string };
+
+// Same height as the other py-2 inputs in the inline edit/add rows.
+const STEPPER_INPUT_CLASS =
+  "w-14 rounded-md border border-brand-tan px-1 py-2 text-center text-sm";
 
 type OrderItemRow = {
   id: string;
@@ -41,7 +51,7 @@ function EditOrderItemRow({
   updateOrderItem: (formData: FormData) => void | Promise<void>;
 }) {
   const [foodItemId, setFoodItemId] = useState(item.foodItemId);
-  const [quantity, setQuantity] = useState(String(item.quantity));
+  const [quantity, setQuantity] = useState(item.quantity);
   const [isSale, setIsSale] = useState(item.isSale);
   const [price, setPrice] = useState(String(item.unitPrice));
   const toast = useToast();
@@ -80,7 +90,7 @@ function EditOrderItemRow({
   return (
     <tr className="border-t border-brand-tan bg-brand-cream/40">
       <td />
-      <td colSpan={7} className="px-4 py-3 pl-8">
+      <td colSpan={8} className="px-4 py-3 pl-8">
         <form suppressHydrationWarning
           action={async (formData) => {
             const ok = await withToast(
@@ -97,7 +107,7 @@ function EditOrderItemRow({
             <label className="block text-xs font-medium text-brand-brown-light">
               Food item
             </label>
-            <select
+            <select suppressHydrationWarning
               name="foodItemId"
               required
               value={foodItemId}
@@ -115,16 +125,15 @@ function EditOrderItemRow({
             <label className="block text-xs font-medium text-brand-brown-light">
               Quantity
             </label>
-            <input suppressHydrationWarning
-              name="quantity"
-              type="number"
-              min="1"
-              step="1"
-              required
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className="mt-1 w-20 rounded-md border border-brand-tan px-3 py-2 text-sm"
-            />
+            <div className="mt-1">
+              <QuantityStepper
+                name="quantity"
+                value={quantity}
+                onChange={setQuantity}
+                inputClassName={STEPPER_INPUT_CLASS}
+                buttonClassName="h-9 w-9"
+              />
+            </div>
           </div>
           <div>
             <label className="flex items-center gap-1 text-xs font-medium text-brand-brown-light">
@@ -179,7 +188,7 @@ function AddItemToOrderRow({
   addOrderItem: (formData: FormData) => void | Promise<void>;
 }) {
   const [foodItemId, setFoodItemId] = useState(options[0]?.id ?? "");
-  const [quantity, setQuantity] = useState("1");
+  const [quantity, setQuantity] = useState(1);
   const [isSale, setIsSale] = useState(false);
   const [price, setPrice] = useState(options[0]?.sellingPrice ?? "0");
   const toast = useToast();
@@ -204,7 +213,7 @@ function AddItemToOrderRow({
     return (
       <tr className="border-t border-brand-tan bg-brand-cream/40">
         <td />
-        <td colSpan={7} className="px-4 py-3 pl-8 text-sm text-brand-brown-light">
+        <td colSpan={8} className="px-4 py-3 pl-8 text-sm text-brand-brown-light">
           No menu items available to add for this day.{" "}
           <button
             type="button"
@@ -221,7 +230,7 @@ function AddItemToOrderRow({
   return (
     <tr className="border-t border-brand-tan bg-brand-cream/40">
       <td />
-      <td colSpan={7} className="px-4 py-3 pl-8">
+      <td colSpan={8} className="px-4 py-3 pl-8">
         <form suppressHydrationWarning
           action={async (formData) => {
             const ok = await withToast(
@@ -238,7 +247,7 @@ function AddItemToOrderRow({
             <label className="block text-xs font-medium text-brand-brown-light">
               Food item
             </label>
-            <select
+            <select suppressHydrationWarning
               name="foodItemId"
               required
               value={foodItemId}
@@ -256,16 +265,15 @@ function AddItemToOrderRow({
             <label className="block text-xs font-medium text-brand-brown-light">
               Quantity
             </label>
-            <input suppressHydrationWarning
-              name="quantity"
-              type="number"
-              min="1"
-              step="1"
-              required
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className="mt-1 w-20 rounded-md border border-brand-tan px-3 py-2 text-sm"
-            />
+            <div className="mt-1">
+              <QuantityStepper
+                name="quantity"
+                value={quantity}
+                onChange={setQuantity}
+                inputClassName={STEPPER_INPUT_CLASS}
+                buttonClassName="h-9 w-9"
+              />
+            </div>
           </div>
           <div>
             <label className="flex items-center gap-1 text-xs font-medium text-brand-brown-light">
@@ -308,12 +316,114 @@ function AddItemToOrderRow({
   );
 }
 
+function EditCustomerRow({
+  groupKey,
+  customerName,
+  deliveryNote,
+  onCancel,
+  updateOrderCustomerName,
+  updateOrderDeliveryNote,
+}: {
+  groupKey: string;
+  customerName: string;
+  deliveryNote: string | null;
+  onCancel: () => void;
+  updateOrderCustomerName: (formData: FormData) => void | Promise<void>;
+  updateOrderDeliveryNote: (formData: FormData) => void | Promise<void>;
+}) {
+  const parsed = useMemo(() => parseCustomerName(customerName), [customerName]);
+  const [building, setBuilding] = useState(parsed.building);
+  const [unitNumber, setUnitNumber] = useState(parsed.unitNumber);
+  const [note, setNote] = useState(deliveryNote ?? "");
+  const toast = useToast();
+
+  return (
+    <tr className="border-t border-brand-tan bg-brand-cream/40">
+      <td />
+      <td colSpan={3} className="px-4 py-3 pl-8">
+        <form suppressHydrationWarning
+          action={async (formData) => {
+            const nextCustomerName = `${buildingCode(building)}-${unitNumber.trim()}`;
+            formData.set("customerName", nextCustomerName);
+            const ok = await withToast(
+              toast,
+              async () => {
+                await updateOrderCustomerName(formData);
+                await updateOrderDeliveryNote(formData);
+              },
+              `Updated to ${nextCustomerName}.`
+            );
+            if (ok) onCancel();
+          }}
+          className="flex flex-wrap items-end gap-3"
+        >
+          <input suppressHydrationWarning type="hidden" name="groupKey" value={groupKey} />
+          <div>
+            <label className="block text-xs font-medium text-brand-brown-light">
+              Building
+            </label>
+            <div className="mt-1">
+              <Combobox
+                name="building"
+                required
+                value={building}
+                onChange={setBuilding}
+                options={BUILDINGS}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-brand-brown-light">
+              Unit number
+            </label>
+            <input suppressHydrationWarning
+              type="text"
+              required
+              value={unitNumber}
+              onChange={(e) => setUnitNumber(e.target.value)}
+              className="mt-1 w-32 rounded-md border border-brand-tan px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-brand-brown-light">
+              Delivery note
+            </label>
+            <input suppressHydrationWarning
+              type="text"
+              name="deliveryNote"
+              placeholder="e.g. Deliver at 1pm, lobby meetup"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className="mt-1 w-56 rounded-md border border-brand-tan px-3 py-2 text-sm"
+            />
+          </div>
+          <SubmitButton
+            spinnerClassName="h-3 w-3"
+            className="rounded-md bg-brand-red px-3 py-2 text-xs font-medium text-white hover:bg-brand-red-dark"
+          >
+            Save
+          </SubmitButton>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-md border border-brand-tan px-3 py-2 text-xs font-medium text-brand-brown hover:bg-brand-cream"
+          >
+            Cancel
+          </button>
+        </form>
+      </td>
+    </tr>
+  );
+}
+
 type Batch = {
   key: string;
   customerName: string;
   paymentStatus: string;
   deliveryStatus: string;
   paymentMode: string;
+  orderSource: string | null;
+  deliveryNote: string | null;
   totalAmount: number;
   items: OrderItemRow[];
 };
@@ -321,11 +431,10 @@ type Batch = {
 type Group = {
   key: string;
   label: string;
-  subtotal: number;
   batches: Batch[];
 };
 
-type SortKey = "customer" | "payment" | "delivery" | "mode";
+type SortKey = "customer" | "payment" | "delivery" | "mode" | "source";
 
 function sortBatches(batches: Batch[], sort: SortState<SortKey>) {
   if (!sort) return batches;
@@ -347,6 +456,8 @@ function sortBatches(batches: Batch[], sort: SortState<SortKey>) {
         return sign * compareValues(a.deliveryStatus, b.deliveryStatus);
       case "mode":
         return sign * compareValues(a.paymentMode, b.paymentMode);
+      case "source":
+        return sign * compareValues(a.orderSource ?? "", b.orderSource ?? "");
     }
   });
 }
@@ -356,6 +467,9 @@ export function OrdersTable({
   toggleOrderPaymentStatus,
   updateOrderDeliveryStatus,
   updateOrderPaymentMode,
+  updateOrderSource,
+  updateOrderCustomerName,
+  updateOrderDeliveryNote,
   updateOrderItem,
   addOrderItem,
   menuByDate,
@@ -373,6 +487,9 @@ export function OrdersTable({
   ) => void | Promise<void>;
   updateOrderDeliveryStatus: (formData: FormData) => void | Promise<void>;
   updateOrderPaymentMode: (formData: FormData) => void | Promise<void>;
+  updateOrderSource: (formData: FormData) => void | Promise<void>;
+  updateOrderCustomerName: (formData: FormData) => void | Promise<void>;
+  updateOrderDeliveryNote: (formData: FormData) => void | Promise<void>;
   updateOrderItem: (formData: FormData) => void | Promise<void>;
   addOrderItem: (formData: FormData) => void | Promise<void>;
   menuByDate: Record<string, FoodItemOption[]>;
@@ -393,6 +510,11 @@ export function OrdersTable({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editOpenId, setEditOpenId] = useState<string | null>(null);
   const [addItemOpenKey, setAddItemOpenKey] = useState<string | null>(null);
+  const [editCustomerOpenKey, setEditCustomerOpenKey] = useState<string | null>(null);
+  const [receiptBatch, setReceiptBatch] = useState<{
+    batch: Batch;
+    dayLabel: string;
+  } | null>(null);
   const toast = useToast();
 
   const sortedGroups = useMemo(
@@ -477,7 +599,7 @@ export function OrdersTable({
         action={handleBulkDelete}
         extraActions={
           selected.size > 0 ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <form suppressHydrationWarning action={handleMarkPaid}>
                 <SubmitButton
                   spinnerClassName="h-3 w-3"
@@ -506,9 +628,9 @@ export function OrdersTable({
           ) : null
         }
       />
-      <div className="overflow-x-auto">
+      <div className={STICKY_TABLE_WRAPPER}>
       <table className="w-full text-left text-sm">
-      <thead className="bg-brand-cream text-xs uppercase text-brand-brown-light">
+      <thead className={STICKY_THEAD}>
         <tr>
           <th className="px-4 py-3">
             <input suppressHydrationWarning
@@ -545,23 +667,56 @@ export function OrdersTable({
             currentSort={sort}
             onSort={(key) => setSort(nextSortState(sort, key))}
           />
+          <SortableHeader
+            label="Source"
+            sortKey="source"
+            currentSort={sort}
+            onSort={(key) => setSort(nextSortState(sort, key))}
+          />
           <th className="px-4 py-3" />
         </tr>
       </thead>
       {sortedGroups.map((group) => (
         <CollapsibleGroup
           key={group.key}
-          label={group.label}
+          label={
+            <>
+              {group.label}
+              <span className="ml-2 text-xs font-normal text-brand-brown-light">
+                {group.batches.length} unit{group.batches.length === 1 ? "" : "s"}
+              </span>
+            </>
+          }
           labelColSpan={3}
-          subtotal={group.subtotal}
-          trailingColSpan={5}
+          subtotal={null}
+          trailingColSpan={6}
         >
           {group.batches.map((batch) => (
             <Fragment key={batch.key}>
               <tr className="bg-brand-cream/50 last:border-0">
                 <td />
                 <td colSpan={3} className="px-4 py-2 font-medium text-brand-brown">
-                  {batch.customerName}
+                  <span className="inline-flex items-center gap-1.5">
+                    {batch.customerName}
+                    <button
+                      type="button"
+                      aria-label={`Edit ${batch.customerName}'s building/unit`}
+                      title="Edit building/unit"
+                      onClick={() =>
+                        setEditCustomerOpenKey((cur) =>
+                          cur === batch.key ? null : batch.key
+                        )
+                      }
+                      className="text-brand-brown-light hover:text-brand-red"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  </span>
+                  {batch.deliveryNote && (
+                    <span className="ml-2 text-xs font-normal italic text-brand-brown-light">
+                      Note: {batch.deliveryNote}
+                    </span>
+                  )}
                   {batch.items.length > 1 && (
                     <span className="ml-2 text-xs font-normal text-brand-brown-light">
                       {batch.items.length} items
@@ -608,7 +763,7 @@ export function OrdersTable({
                   />
                 </td>
                 <td className="px-4 py-2">
-                  <PaymentModeSelect
+                  <BatchFieldSelect
                     action={async (formData) => {
                       await withToast(
                         toast,
@@ -617,11 +772,41 @@ export function OrdersTable({
                       );
                     }}
                     groupKey={batch.key}
+                    name="paymentMode"
+                    options={PAYMENT_MODES}
                     defaultValue={batch.paymentMode}
+                    ariaLabel={`Mode of payment for ${batch.customerName}`}
+                  />
+                </td>
+                <td className="px-4 py-2">
+                  <BatchFieldSelect
+                    action={async (formData) => {
+                      await withToast(
+                        toast,
+                        () => updateOrderSource(formData),
+                        "Order source updated."
+                      );
+                    }}
+                    groupKey={batch.key}
+                    name="orderSource"
+                    options={ORDER_SOURCES}
+                    defaultValue={batch.orderSource}
+                    ariaLabel={`Where ${batch.customerName} ordered from`}
                   />
                 </td>
                 <td className="px-4 py-2 text-right">
                   <div className="flex items-center justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReceiptBatch({ batch, dayLabel: group.label })
+                      }
+                      aria-label={`View receipt for ${batch.customerName}`}
+                      title="View receipt"
+                      className="text-brand-brown-light hover:text-brand-red"
+                    >
+                      <ReceiptIcon className="h-4 w-4" />
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -657,6 +842,16 @@ export function OrdersTable({
                   </div>
                 </td>
               </tr>
+              {editCustomerOpenKey === batch.key && (
+                <EditCustomerRow
+                  groupKey={batch.key}
+                  customerName={batch.customerName}
+                  deliveryNote={batch.deliveryNote}
+                  onCancel={() => setEditCustomerOpenKey(null)}
+                  updateOrderCustomerName={updateOrderCustomerName}
+                  updateOrderDeliveryNote={updateOrderDeliveryNote}
+                />
+              )}
               {addItemOpenKey === batch.key && (
                 <AddItemToOrderRow
                   groupKey={batch.key}
@@ -689,7 +884,7 @@ export function OrdersTable({
                     <td className="px-4 py-3 text-brand-brown-light">
                       {formatMoney(order.totalAmount)}
                     </td>
-                    <td colSpan={3} />
+                    <td colSpan={4} />
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-3">
                         <button
@@ -747,6 +942,18 @@ export function OrdersTable({
       ))}
       </table>
       </div>
+      {receiptBatch && (
+        <ReceiptModal
+          customerName={receiptBatch.batch.customerName}
+          dayLabel={receiptBatch.dayLabel}
+          deliveryNote={receiptBatch.batch.deliveryNote}
+          paymentStatus={receiptBatch.batch.paymentStatus}
+          paymentMode={receiptBatch.batch.paymentMode}
+          items={receiptBatch.batch.items}
+          totalAmount={receiptBatch.batch.totalAmount}
+          onClose={() => setReceiptBatch(null)}
+        />
+      )}
     </>
   );
 }
