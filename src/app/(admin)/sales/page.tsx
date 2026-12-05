@@ -151,13 +151,9 @@ export default async function SalesPage({
   const ricePurchases = riceExpenses
     .filter((expense) => isRicePurchase(expense.description))
     .map((expense) => ({ date: utcDateKey(expense.date), amount: toNumber(expense.amount.toString()) }));
-  // Rice is bought about twice a month; a long gap since the last logged
-  // purchase usually means newer purchases weren't logged, so rice's cost
-  // is still being estimated from an old bag.
+  // Shown in the "est." tooltip: an old date here usually means newer rice
+  // purchases weren't logged on Expenses, so rice's cost is still estimated.
   const lastRicePurchase = ricePurchases.map((p) => p.date).sort().at(-1) ?? null;
-  const ricePurchaseIsStale =
-    lastRicePurchase !== null &&
-    (todayDate.getTime() - new Date(lastRicePurchase).getTime()) / 86_400_000 > 21;
   const riceCost = riceCostPerServing(
     ricePurchases,
     riceSales.map((sale) => ({ date: utcDateKey(sale.date), quantity: sale.quantity }))
@@ -236,10 +232,6 @@ export default async function SalesPage({
     }
   }
 
-  const hasNegativeLeftover = groups.some((group) =>
-    group.items.some((sale) => computeLeftoverAndTotal(sale).leftover < 0)
-  );
-
   return (
     <div className="space-y-8">
       <div>
@@ -248,23 +240,6 @@ export default async function SalesPage({
           Record each sale for a food item.
         </p>
       </div>
-
-      {hasNegativeLeftover && (
-        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
-          ⚠ Some rows below (marked in red) show more sold than made — that
-          happens once orders for an item pass its recorded &quot;Tubs
-          made,&quot; and isn&apos;t itself an error. Edit that row and
-          update Tubs made once you know the real total made for the day.
-        </p>
-      )}
-
-      {ricePurchaseIsStale && (
-        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
-          The last rice purchase on the Expenses page is from {formatRangeDate(new Date(lastRicePurchase!))}.
-          Rice&apos;s cost in Net income is estimated (“est.”) until newer purchases are logged — add
-          them on Expenses as “Bigas” or “Rice”.
-        </p>
-      )}
 
       <FilterForm suppressHydrationWarning className="flex flex-wrap items-end gap-3">
         <div>
@@ -373,6 +348,7 @@ export default async function SalesPage({
         totalLabel={`Total (${formatRangeDate(fromDate)} – ${formatRangeDate(toDate)})`}
         total={total}
         netTotal={netTotal}
+        lastRicePurchase={lastRicePurchase ? formatRangeDate(new Date(lastRicePurchase)) : null}
         emptyMessage={
           search || foodItemIdFilter
             ? "No sales match this filter."

@@ -105,6 +105,17 @@ Runs the Vitest unit suite (pure helpers in `src/lib`). Everything else — Serv
 is verified manually against a real dev database; see `scripts/create-user.mjs` for spinning up a throwaway
 account to test with.
 
+### Git hooks (husky)
+
+`npm install` sets up two git hooks automatically (via the `prepare` script):
+
+- **pre-commit** — runs ESLint (with `--fix`, zero warnings allowed) on just the files being committed
+  (`lint-staged`, configured in `package.json`).
+- **pre-push** — runs the TypeScript check and the unit tests (`.husky/pre-push`).
+
+If a hook fails, fix what it reports and try again. On Vercel there is no `.git` folder, so husky skips setup
+there without failing the build.
+
 ### Changing the database schema
 
 1. Edit `prisma/schema.prisma`.

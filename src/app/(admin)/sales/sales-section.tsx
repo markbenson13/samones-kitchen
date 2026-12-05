@@ -38,6 +38,7 @@ export function SalesSection({
   totalLabel,
   total,
   netTotal,
+  lastRicePurchase,
   emptyMessage = "No sales recorded yet.",
   pagination,
 }: {
@@ -52,6 +53,7 @@ export function SalesSection({
   totalLabel: string;
   total: number;
   netTotal: number;
+  lastRicePurchase: string | null;
   emptyMessage?: string;
   pagination?: ReactNode;
 }) {
@@ -113,6 +115,7 @@ export function SalesSection({
             totalLabel={totalLabel}
             total={total}
             netTotal={netTotal}
+            lastRicePurchase={lastRicePurchase}
             onEdit={(sale) => {
               setEditingSale({
                 id: sale.id,
