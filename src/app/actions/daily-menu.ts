@@ -13,6 +13,8 @@ async function requireAdmin() {
 function revalidateMenuConsumers() {
   revalidatePath("/orders");
   revalidatePath("/sales");
+  // Market Costs' "For dish" picker lists the day's menu.
+  revalidatePath("/market-costs");
 }
 
 export async function addToDailyMenu(formData: FormData) {
@@ -24,6 +26,12 @@ export async function addToDailyMenu(formData: FormData) {
   if (!name) throw new Error("Dish name is required");
 
   const date = parseDateInput(dateStr);
+
+  // The first dish added to an empty day (e.g. from Market Costs, planning a
+  // future day before Orders has seeded it) also puts the default Rice on
+  // that day's menu, same as Orders does — so Rice is never forgotten. Only
+  // for an empty day, so deliberately removing Rice from a day still sticks.
+  const dayWasEmpty = (await prisma.dailyMenu.count({ where: { date } })) === 0;
 
   // Reuse an existing food item by name (case-insensitive), or quick-create
   // one with placeholder pricing — the point is adding to the menu shouldn't
@@ -45,6 +53,7 @@ export async function addToDailyMenu(formData: FormData) {
     create: { date, foodItemId: foodItem.id },
     update: {},
   });
+  if (dayWasEmpty) await addDefaultMenuItem(date);
 
   revalidateMenuConsumers();
   // Only quick-creating a brand-new food item actually changes what /food-items
@@ -66,7 +75,12 @@ const DEFAULT_MENU_ITEM_NAME = "Rice";
 // fetch.
 export async function ensureDefaultMenuForDate(date: Date) {
   await requireAdmin();
+  return addDefaultMenuItem(date);
+}
 
+// Not exported: a "use server" file's exports are callable from the client,
+// and this skips the admin check (its callers have already done it).
+async function addDefaultMenuItem(date: Date) {
   let foodItem = await prisma.foodItem.findFirst({
     where: { name: { equals: DEFAULT_MENU_ITEM_NAME, mode: "insensitive" } },
   });

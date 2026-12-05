@@ -28,6 +28,11 @@ type SaleRow = {
   foodItemName: string;
   foodItemCategory: string | null;
   date: string;
+  // Ingredient cost carried by this row (null = unknown, shown as "—") and
+  // Total minus that cost. Rice's cost is an estimate on the current bag.
+  cost: number | null;
+  netIncome: number | null;
+  costEstimated: boolean;
 };
 
 type Group = {
@@ -43,7 +48,8 @@ type SortKey =
   | "quantity"
   | "leftover"
   | "unitPrice"
-  | "total";
+  | "total"
+  | "net";
 
 function sortItems(items: SaleRow[], sort: SortState<SortKey>) {
   if (!sort) {
@@ -81,6 +87,12 @@ function sortItems(items: SaleRow[], sort: SortState<SortKey>) {
         return (
           sign * compareValues(toNumber(a.totalAmount), toNumber(b.totalAmount))
         );
+      case "net":
+        // Unknown net income sorts last either way.
+        if (a.netIncome === null || b.netIncome === null) {
+          return (a.netIncome === null ? 1 : 0) - (b.netIncome === null ? 1 : 0);
+        }
+        return sign * compareValues(a.netIncome, b.netIncome);
     }
   });
 }
@@ -92,6 +104,7 @@ export function SalesTable({
   onEdit,
   totalLabel,
   total,
+  netTotal,
 }: {
   groups: Group[];
   deleteAction: (id: string) => void | Promise<void>;
@@ -99,6 +112,7 @@ export function SalesTable({
   onEdit: (sale: SaleRow) => void;
   totalLabel: string;
   total: number;
+  netTotal: number;
 }) {
   const [sort, setSort] = useState<SortState<SortKey>>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -190,6 +204,15 @@ export function SalesTable({
             currentSort={sort}
             onSort={(key) => setSort(nextSortState(sort, key))}
           />
+          <th className="px-4 py-3" title="Ingredient cost: the dish's tagged market costs that day, or rice spread over each bag's servings">
+            Cost
+          </th>
+          <SortableHeader
+            label="Net income"
+            sortKey="net"
+            currentSort={sort}
+            onSort={(key) => setSort(nextSortState(sort, key))}
+          />
           <th className="px-4 py-3" />
         </tr>
       </thead>
@@ -199,7 +222,7 @@ export function SalesTable({
           label={group.label}
           labelColSpan={6}
           subtotal={formatMoney(group.subtotal)}
-          trailingColSpan={1}
+          trailingColSpan={3}
         >
           {group.items.map((sale) => {
             return (
@@ -244,6 +267,42 @@ export function SalesTable({
                 </td>
                 <td className="px-4 py-3">{formatMoney(sale.unitPrice)}</td>
                 <td className="px-4 py-3">{formatMoney(sale.totalAmount)}</td>
+                <td className="px-4 py-3 text-brand-brown-light">
+                  {sale.cost === null ? (
+                    <span title="No market costs tagged to this dish for this day">—</span>
+                  ) : (
+                    <>
+                      {formatMoney(sale.cost)}
+                      {sale.costEstimated && (
+                        <span
+                          className="ml-1 cursor-help text-xs"
+                          title="Estimated from the previous rice purchase — exact once the next purchase is logged"
+                        >
+                          est.
+                        </span>
+                      )}
+                      {sale.cost === 0 && sale.isSale && (
+                        <span
+                          className="ml-1 cursor-help text-xs"
+                          title="Leftovers — the cost was counted on the day this dish was cooked"
+                        >
+                          leftover
+                        </span>
+                      )}
+                    </>
+                  )}
+                </td>
+                <td
+                  className={`px-4 py-3 font-medium ${
+                    sale.netIncome === null
+                      ? "text-brand-brown-light"
+                      : sale.netIncome < 0
+                        ? "text-red-600"
+                        : "text-emerald-700"
+                  }`}
+                >
+                  {sale.netIncome === null ? "—" : formatMoney(sale.netIncome)}
+                </td>
                 <td className="px-4 py-3 text-right">
                   <div className="flex items-center justify-end gap-3">
                     <button
@@ -292,6 +351,13 @@ export function SalesTable({
           </td>
           <td className="px-4 py-3 font-semibold text-brand-brown">
             {formatMoney(total)}
+          </td>
+          <td />
+          <td
+            className="px-4 py-3 font-semibold text-brand-brown"
+            title="Net income of the rows whose cost is known (rows showing — aren't included)"
+          >
+            {formatMoney(netTotal)}
           </td>
           <td />
         </tr>

@@ -30,6 +30,19 @@ Sales, or dates. See [README.md](README.md) for the feature list and setup.
   parse a form's date input through `parseDateInput()` (throws on an unparseable string instead of writing an
   Invalid Date).
 
+## Market Costs dish tagging
+
+- A market cost is tagged to one dish (`foodItemId`), **Shared** (`isShared` + `sharedFoodItemIds`, split evenly
+  with `splitEvenly`; an empty list means an older cost split by sales), or untagged. Rows tagged **→ Expenses**
+  are never market costs: `createMarketCosts` saves them as `Expense` rows in category "Market supplies".
+  It skips any already on the Expenses page (same day, amount and item — `src/lib/expense-duplicates.ts`), and
+  `upsertExpense` refuses a hand-typed copy of a "Market supplies" expense.
+- What counts as a dish there is decided in `src/lib/trip-dishes.ts`: not Rice/Utensils/sale copies
+  (`isAddOnOrSaleCopy`), not Inventory-tracked items, and not a day's Sale-only leftovers
+  (`src/lib/sale-only-dishes.ts`). Apply the same rules wherever dish choices are built (page, scan action).
+- Tag memory (`src/lib/dish-memory.ts`) is built from past market costs plus "Market supplies" expenses; keep both
+  sources if either changes.
+
 ## Schema changes
 
 - **Schema changes are Prisma migrations, never `prisma db push`.** Run `npm run db:migrate -- --name <change>`

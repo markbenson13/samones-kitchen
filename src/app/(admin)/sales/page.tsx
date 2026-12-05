@@ -8,6 +8,12 @@ import {
   formatRangeDate,
 } from "@/lib/date";
 import { getDailyMenuByDate } from "@/lib/daily-menu";
+import {
+  dishCostsByDay,
+  dishRowCost,
+  isRicePurchase,
+  riceCostPerServing,
+} from "@/lib/net-income";
 import { upsertSale, deleteSale, deleteSales } from "@/app/actions/sales";
 import { SalesSection } from "./sales-section";
 import { Pagination } from "@/components/pagination";
@@ -66,8 +72,21 @@ export default async function SalesPage({
     ...(foodItemIdFilter ? { foodItemId: foodItemIdFilter } : {}),
   };
 
-  const [sales, salesCount, allFoodItemsWithSaleCount, menuByDate] =
-    await Promise.all([
+  // Costs for Net income: a Sale row can be the leftover of a dish cooked up
+  // to 3 days earlier, so tagged costs are loaded from a little before the range.
+  const costsFrom = new Date(fromDate);
+  costsFrom.setUTCDate(costsFrom.getUTCDate() - 3);
+
+  const [
+    sales,
+    salesCount,
+    allFoodItemsWithSaleCount,
+    menuByDate,
+    taggedCosts,
+    rangeRows,
+    riceExpenses,
+    riceSales,
+  ] = await Promise.all([
       prisma.sale.findMany({
         where,
         orderBy: { date: "desc" },
@@ -86,7 +105,80 @@ export default async function SalesPage({
         include: { _count: { select: { sales: true } } },
       }),
       getDailyMenuByDate(),
+      // Market costs tagged to a dish (directly or shared), for each row's cost.
+      prisma.marketCost.findMany({
+        where: {
+          date: { gte: costsFrom, lt: toDateExclusive },
+          OR: [{ foodItemId: { not: null } }, { isShared: true }],
+        },
+        select: { date: true, foodItemId: true, isShared: true, sharedFoodItemIds: true, amount: true },
+      }),
+      // Every row in the range (not just this page), to know which days a
+      // dish had a regular (non-Sale) row.
+      prisma.sale.findMany({
+        where: { date: { gte: costsFrom, lt: toDateExclusive } },
+        select: { date: true, foodItemId: true, isSale: true },
+      }),
+      // Rice purchases (logged as expenses, "Rice"/"Bigas") and every rice
+      // sale, to spread each bag over the servings it covered.
+      prisma.expense.findMany({
+        where: {
+          OR: [
+            { description: { contains: "rice", mode: "insensitive" } },
+            { description: { contains: "bigas", mode: "insensitive" } },
+          ],
+        },
+        select: { date: true, description: true, amount: true },
+      }),
+      prisma.sale.findMany({
+        where: { foodItem: { name: { equals: "Rice", mode: "insensitive" } } },
+        select: { date: true, quantity: true },
+      }),
     ]);
+
+  const costsByDay = dishCostsByDay(
+    taggedCosts.map((cost) => ({
+      date: utcDateKey(cost.date),
+      foodItemId: cost.foodItemId,
+      isShared: cost.isShared,
+      sharedFoodItemIds: cost.sharedFoodItemIds,
+      amount: toNumber(cost.amount.toString()),
+    }))
+  );
+  const regularRows = new Set(
+    rangeRows.filter((row) => !row.isSale).map((row) => `${utcDateKey(row.date)}|${row.foodItemId}`)
+  );
+  const ricePurchases = riceExpenses
+    .filter((expense) => isRicePurchase(expense.description))
+    .map((expense) => ({ date: utcDateKey(expense.date), amount: toNumber(expense.amount.toString()) }));
+  // Rice is bought about twice a month; a long gap since the last logged
+  // purchase usually means newer purchases weren't logged, so rice's cost
+  // is still being estimated from an old bag.
+  const lastRicePurchase = ricePurchases.map((p) => p.date).sort().at(-1) ?? null;
+  const ricePurchaseIsStale =
+    lastRicePurchase !== null &&
+    (todayDate.getTime() - new Date(lastRicePurchase).getTime()) / 86_400_000 > 21;
+  const riceCost = riceCostPerServing(
+    ricePurchases,
+    riceSales.map((sale) => ({ date: utcDateKey(sale.date), quantity: sale.quantity }))
+  );
+
+  // Cost and net income of one Sales row (null cost = unknown, shown as "—").
+  function costOf(sale: (typeof sales)[number], totalAmount: number) {
+    const date = utcDateKey(sale.date);
+    if (sale.foodItem.name.trim().toLowerCase() === "rice") {
+      const rice = riceCost(date);
+      if (!rice) return { cost: null, netIncome: null, costEstimated: false };
+      const cost = Math.round(rice.perServing * sale.quantity * 100) / 100;
+      return { cost, netIncome: totalAmount - cost, costEstimated: rice.estimated };
+    }
+    const cost = dishRowCost(
+      { date, foodItemId: sale.foodItemId, isSale: sale.isSale },
+      costsByDay,
+      (d, id) => regularRows.has(`${d}|${id}`)
+    );
+    return { cost, netIncome: cost === null ? null : totalAmount - cost, costEstimated: false };
+  }
 
   const foodItems = allFoodItemsWithSaleCount.filter((item) => item.isActive);
   const filterableFoodItems = allFoodItemsWithSaleCount.filter(
@@ -105,6 +197,11 @@ export default async function SalesPage({
     (sum, sale) => sum + computeLeftoverAndTotal(sale).totalAmount,
     0
   );
+  // Only rows whose cost is known (the rest show "—").
+  const netTotal = sales.reduce((sum, sale) => {
+    const { netIncome } = costOf(sale, computeLeftoverAndTotal(sale).totalAmount);
+    return netIncome === null ? sum : sum + netIncome;
+  }, 0);
 
   // Lets the Sales form prefill "Tubs made" with the regular-price row's
   // leftover the moment "Sale" is checked for that food item/date, instead
@@ -158,6 +255,14 @@ export default async function SalesPage({
           happens once orders for an item pass its recorded &quot;Tubs
           made,&quot; and isn&apos;t itself an error. Edit that row and
           update Tubs made once you know the real total made for the day.
+        </p>
+      )}
+
+      {ricePurchaseIsStale && (
+        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+          The last rice purchase on the Expenses page is from {formatRangeDate(new Date(lastRicePurchase!))}.
+          Rice&apos;s cost in Net income is estimated (“est.”) until newer purchases are logged — add
+          them on Expenses as “Bigas” or “Rice”.
         </p>
       )}
 
@@ -248,6 +353,7 @@ export default async function SalesPage({
           items: group.items.map((sale) => {
             const { leftover, totalAmount } = computeLeftoverAndTotal(sale);
             return {
+              ...costOf(sale, totalAmount),
               id: sale.id,
               foodItemId: sale.foodItemId,
               quantityMade: sale.quantityMade,
@@ -266,6 +372,7 @@ export default async function SalesPage({
         bulkDeleteAction={deleteSales}
         totalLabel={`Total (${formatRangeDate(fromDate)} – ${formatRangeDate(toDate)})`}
         total={total}
+        netTotal={netTotal}
         emptyMessage={
           search || foodItemIdFilter
             ? "No sales match this filter."

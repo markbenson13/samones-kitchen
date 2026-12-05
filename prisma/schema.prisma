@@ -31,10 +31,11 @@ model FoodItem {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  sales      Sale[]
-  orders     Order[]
-  dailyMenus DailyMenu[]
-  inventory  Inventory?
+  sales       Sale[]
+  orders      Order[]
+  marketCosts MarketCost[]
+  dailyMenus  DailyMenu[]
+  inventory   Inventory?
 }
 
 // A running stock count for items that are made in a batch and sold down
@@ -64,7 +65,20 @@ model MarketCost {
   amount      Decimal  @db.Decimal(10, 2)
   createdAt   DateTime @default(now())
 
+  // Which dish this ingredient was bought for (optional), so a day's market
+  // list can be grouped per dish and the Dashboard can show cost/profit per
+  // dish. isShared marks ingredients used across several dishes (onion,
+  // garlic, oil) — distinct from a cost nobody has tagged yet (both null/false).
+  foodItemId        String?
+  foodItem          FoodItem? @relation(fields: [foodItemId], references: [id], onDelete: SetNull)
+  isShared          Boolean   @default(false)
+  // For a shared ingredient: the dishes it was used in. Its cost is split
+  // evenly across them (sibuyas ₱30 over 3 dishes = ₱10 each). Empty on
+  // shared costs saved before this existed — those are split by sales.
+  sharedFoodItemIds String[]  @default([])
+
   @@index([date])
+  @@index([foodItemId])
 }
 
 // Operating expenses (gas, packaging, transportation, etc.) — distinct from
@@ -94,23 +108,23 @@ model Expense {
 }
 
 model Sale {
-  id          String   @id @default(cuid())
-  date        DateTime @default(now())
+  id           String   @id @default(cuid())
+  date         DateTime @default(now())
   // Quantity sold — entered directly on the Sales form, independent of
   // Orders. Leftover is derived as quantityMade - quantity.
-  quantity    Int      @default(0)
+  quantity     Int      @default(0)
   // Kept for historical rows recorded before quantityMade existed; unused.
-  leftover    Int      @default(0)
+  leftover     Int      @default(0)
   // Total tubs made of this item on this date.
-  quantityMade Int     @default(0)
-  unitPrice   Decimal  @db.Decimal(10, 2)
-  totalAmount Decimal  @db.Decimal(10, 2)
+  quantityMade Int      @default(0)
+  unitPrice    Decimal  @db.Decimal(10, 2)
+  totalAmount  Decimal  @db.Decimal(10, 2)
   // Explicitly flagged (not inferred from price) so the "Sale" badge stays
   // correct even if the food item's normal price changes later, and a
   // second, sale-flagged row for the same item/date can coexist with a
   // regular one (e.g. today's leftovers sold off at a discount).
-  isSale      Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  isSale       Boolean  @default(false)
+  createdAt    DateTime @default(now())
 
   foodItemId String
   foodItem   FoodItem @relation(fields: [foodItemId], references: [id], onDelete: Restrict)

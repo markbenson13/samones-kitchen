@@ -34,11 +34,17 @@ async function shrinkPhoto(file: File): Promise<Blob> {
 export function MarketListImport({
   scanEnabled,
   scanAction,
+  dates,
   onRows,
 }: {
   scanEnabled: boolean;
   scanAction: (formData: FormData) => Promise<MarketListRow[]>;
-  onRows: (rows: MarketListRow[]) => void;
+  // The days this market trip buys for — the scan uses their menus to guess
+  // each item's dish.
+  dates: string[];
+  // Adds the rows to the form, skipping items already there; returns how
+  // many were added vs skipped as duplicates.
+  onRows: (rows: MarketListRow[]) => { added: number; skipped: number };
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [scanning, setScanning] = useState(false);
@@ -46,22 +52,32 @@ export function MarketListImport({
   const [pasteText, setPasteText] = useState("");
   const toast = useToast();
 
+  // One toast for both scan and paste: how many rows were added, how many
+  // were skipped as already in the list, and how many still need a price.
+  function addAndReport(rows: MarketListRow[]) {
+    const { added, skipped } = onRows(rows);
+    const parts = [`${added} item${added === 1 ? "" : "s"} added`];
+    if (skipped) parts.push(`${skipped} already in the list, skipped`);
+    const missing = rows.filter((row) => !row.amount).length;
+    if (added && missing) parts.push(`${missing} need${missing === 1 ? "s" : ""} a price`);
+    const message = `${parts.join(" · ")}.${added ? " Check them before adding." : ""}`;
+    if (added) toast.success(message);
+    else toast.error(message);
+  }
+
   async function handlePhoto(file: File) {
     setScanning(true);
     let rows: MarketListRow[] = [];
-    await withToast(
-      toast,
-      async () => {
-        const formData = new FormData();
-        formData.set("photo", await shrinkPhoto(file), "list.jpg");
-        rows = await scanAction(formData);
-        if (rows.length === 0) {
-          throw new Error("No items found in that photo — try a clearer, closer shot.");
-        }
-      },
-      "List read — check the items and prices before adding."
-    );
-    if (rows.length > 0) onRows(rows);
+    await withToast(toast, async () => {
+      const formData = new FormData();
+      formData.set("photo", await shrinkPhoto(file), "list.jpg");
+      for (const date of dates) formData.append("dates", date);
+      rows = await scanAction(formData);
+      if (rows.length === 0) {
+        throw new Error("No items found in that photo — try a clearer, closer shot.");
+      }
+    });
+    if (rows.length > 0) addAndReport(rows);
     setScanning(false);
   }
 
@@ -71,15 +87,9 @@ export function MarketListImport({
       toast.error("Nothing to add — paste one item per line, like “kamatis 120”.");
       return;
     }
-    onRows(rows);
+    addAndReport(rows);
     setPasteText("");
     setPasteOpen(false);
-    const missing = rows.filter((r) => !r.amount).length;
-    toast.success(
-      missing
-        ? `${rows.length} items added — ${missing} need a price.`
-        : `${rows.length} items added — check them before adding.`
-    );
   }
 
   return (

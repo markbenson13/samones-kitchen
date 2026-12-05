@@ -3,6 +3,9 @@ export const EXPENSE_CATEGORIES = [
   "Packaging",
   "Transportation",
   "Supplies/Equipment",
+  // Created automatically from Market Costs rows marked "→ Expenses" (rice,
+  // utensils, ingredients for stock-tracked desserts like the grahams).
+  "Market supplies",
   "Utilities",
   "Marketing",
   "Withdrawal",

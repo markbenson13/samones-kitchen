@@ -15,6 +15,29 @@ export function utcDateKey(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
+// "2026-12-05" + 1 -> "2026-12-06", on date-only keys (UTC, so no
+// daylight-saving or local-timezone surprises).
+export function addDaysToKey(key: string, days: number): string {
+  const date = new Date(key);
+  date.setUTCDate(date.getUTCDate() + days);
+  return utcDateKey(date);
+}
+
+// Whole days from one date-only key to another: ("2026-12-02", "2026-12-05") -> 3.
+export function daysBetweenKeys(from: string, to: string): number {
+  return Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000);
+}
+
+// Short day label for a date-only key: "Fri, Dec 5".
+export function formatShortDay(key: string): string {
+  return new Date(key).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 export function formatGroupDate(date: Date): string {
   const weekday = date.toLocaleDateString("en-US", {
     weekday: "long",

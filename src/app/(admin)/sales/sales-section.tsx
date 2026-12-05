@@ -19,6 +19,9 @@ type SaleRow = {
   foodItemName: string;
   foodItemCategory: string | null;
   date: string;
+  cost: number | null;
+  netIncome: number | null;
+  costEstimated: boolean;
 };
 
 type Group = { key: string; label: string; items: SaleRow[]; subtotal: number };
@@ -34,6 +37,7 @@ export function SalesSection({
   bulkDeleteAction,
   totalLabel,
   total,
+  netTotal,
   emptyMessage = "No sales recorded yet.",
   pagination,
 }: {
@@ -47,6 +51,7 @@ export function SalesSection({
   bulkDeleteAction: (ids: string[]) => void | Promise<void>;
   totalLabel: string;
   total: number;
+  netTotal: number;
   emptyMessage?: string;
   pagination?: ReactNode;
 }) {
@@ -107,6 +112,7 @@ export function SalesSection({
             bulkDeleteAction={bulkDeleteAction}
             totalLabel={totalLabel}
             total={total}
+            netTotal={netTotal}
             onEdit={(sale) => {
               setEditingSale({
                 id: sale.id,
