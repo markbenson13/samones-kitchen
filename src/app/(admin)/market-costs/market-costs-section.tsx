@@ -4,12 +4,20 @@ import { useState, type ReactNode } from "react";
 import { CollapsibleSection } from "@/components/collapsible-section";
 import { MarketCostForm, type EditingCost } from "./market-cost-form";
 import { MarketCostsTable } from "./market-costs-table";
+import type { MarketListRow } from "@/lib/market-list";
+import type { DishOption } from "./dish-picker";
+import type { DayMenuItem } from "./day-menu-step";
+import type { DishMemoryEntry } from "@/lib/dish-memory";
 
 type CostRow = {
   id: string;
   description: string;
   amount: string;
   date: string;
+  dish: string;
+  dishName: string | null;
+  sharedWith: string[];
+  sharedNames: string[];
 };
 
 type Group = { key: string; label: string; items: CostRow[]; subtotal: number };
@@ -17,7 +25,14 @@ type Group = { key: string; label: string; items: CostRow[]; subtotal: number };
 export function MarketCostsSection({
   action,
   createAction,
+  scanAction,
+  scanEnabled,
   defaultDate,
+  menuByDate,
+  allDishes,
+  dishMemory,
+  addMenuAction,
+  removeMenuAction,
   groups,
   deleteAction,
   bulkDeleteAction,
@@ -27,8 +42,15 @@ export function MarketCostsSection({
   pagination,
 }: {
   action: (formData: FormData) => void | Promise<void>;
-  createAction: (formData: FormData) => void | Promise<void>;
+  createAction: (formData: FormData) => Promise<{ marketCosts: number; expenses: number; expensesSkipped: number }>;
+  scanAction: (formData: FormData) => Promise<MarketListRow[]>;
+  scanEnabled: boolean;
   defaultDate: string;
+  menuByDate: Record<string, DayMenuItem[]>;
+  allDishes: DishOption[];
+  dishMemory: Record<string, DishMemoryEntry>;
+  addMenuAction: (formData: FormData) => void | Promise<void>;
+  removeMenuAction: (dailyMenuId: string) => void | Promise<void>;
   groups: Group[];
   deleteAction: (id: string) => void | Promise<void>;
   bulkDeleteAction: (ids: string[]) => void | Promise<void>;
@@ -59,7 +81,14 @@ export function MarketCostsSection({
         <MarketCostForm
           action={action}
           createAction={createAction}
+          scanAction={scanAction}
+          scanEnabled={scanEnabled}
           defaultDate={defaultDate}
+          menuByDate={menuByDate}
+          allDishes={allDishes}
+          dishMemory={dishMemory}
+          addMenuAction={addMenuAction}
+          removeMenuAction={removeMenuAction}
           editingCost={editingCost}
           onCancelEdit={() => handleOpenChange(false)}
         />
@@ -83,6 +112,9 @@ export function MarketCostsSection({
                 description: cost.description,
                 amount: cost.amount,
                 date: cost.date,
+                dish: cost.dish,
+                dishName: cost.dishName,
+                sharedWith: cost.sharedWith,
               });
               setFormOpen(true);
             }}

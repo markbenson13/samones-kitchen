@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
-import { formatMoney, toNumber } from "@/lib/money";
+import { formatMoney, splitEvenly, toNumber } from "@/lib/money";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { BulkDeleteBar } from "@/components/bulk-delete-bar";
 import { CollapsibleGroup } from "@/components/collapsible-group";
@@ -20,7 +20,32 @@ type CostRow = {
   description: string;
   amount: string;
   date: string;
+  dish: string;
+  // "Shared", the dish's name, or null when untagged.
+  dishName: string | null;
+  // For a shared cost: the dishes it's split across (evenly).
+  sharedWith: string[];
+  sharedNames: string[];
 };
+
+// Splits one day's costs into per-dish sections: dishes A→Z, then Shared,
+// then Untagged. Returns null when nothing that day is tagged, so older
+// untagged days keep their plain flat list.
+function groupByDish(items: CostRow[]) {
+  if (items.every((item) => !item.dishName)) return null;
+  const sections = new Map<string, { label: string; rank: number; items: CostRow[]; subtotal: number }>();
+  for (const item of items) {
+    const label = item.dishName ?? "Untagged";
+    const rank = !item.dishName ? 2 : item.dish === "shared" ? 1 : 0;
+    const section = sections.get(label) ?? { label, rank, items: [], subtotal: 0 };
+    section.items.push(item);
+    section.subtotal += toNumber(item.amount);
+    sections.set(label, section);
+  }
+  return [...sections.values()].sort(
+    (a, b) => a.rank - b.rank || a.label.localeCompare(b.label)
+  );
+}
 
 type Group = {
   key: string;
@@ -139,7 +164,24 @@ export function MarketCostsTable({
           subtotal={formatMoney(group.subtotal)}
           trailingColSpan={1}
         >
-          {group.items.map((cost) => (
+          {(groupByDish(group.items) ?? [{ label: "", rank: 0, items: group.items, subtotal: 0 }]).map((section) => (
+            <Fragment key={section.label || "all"}>
+            {section.label && (
+              <tr className="bg-brand-cream/30">
+                <td />
+                <td className="px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-brand-brown-light">
+                  {section.label}
+                  <span className="ml-2 font-normal normal-case tracking-normal">
+                    {section.items.length} item{section.items.length === 1 ? "" : "s"}
+                  </span>
+                </td>
+                <td className="px-4 py-1.5 text-xs font-semibold text-brand-brown-light">
+                  {formatMoney(section.subtotal)}
+                </td>
+                <td />
+              </tr>
+            )}
+          {section.items.map((cost) => (
             <tr key={cost.id}>
               <td className="px-4 py-3">
                 <input suppressHydrationWarning
@@ -151,6 +193,15 @@ export function MarketCostsTable({
               </td>
               <td className="px-4 py-3 font-medium text-brand-brown">
                 {cost.description}
+                {cost.dish === "shared" && (
+                  <span className="block text-xs font-normal text-brand-brown-light">
+                    {cost.sharedNames.length > 0
+                      ? `${formatMoney(splitEvenly(toNumber(cost.amount), cost.sharedNames.length)[0])}${
+                          cost.sharedNames.length > 1 ? " each" : ""
+                        } · ${cost.sharedNames.join(", ")}`
+                      : "Split by sales (no dishes ticked)"}
+                  </span>
+                )}
               </td>
               <td className="px-4 py-3">{formatMoney(cost.amount)}</td>
               <td className="px-4 py-3 text-right">
@@ -190,6 +241,8 @@ export function MarketCostsTable({
                 </div>
               </td>
             </tr>
+          ))}
+            </Fragment>
           ))}
         </CollapsibleGroup>
       ))}

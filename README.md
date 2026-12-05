@@ -5,12 +5,27 @@ An admin web app for running a home-cooked Filipino food (ulam) selling and cate
 - **Orders** — take customer pre-orders for a "Managing day," track payment/delivery status (Pending → For
   dispatch → Delivered), mode of payment (GCash by default, Maya, Bank Transfer, Cash) and where the order came
   from (Viber/Facebook), edit or add items to an existing order
+- **Delivery run** — the day's not-yet-delivered orders in walking order (Amina, Soraya, Kiran, Astra, Celeste,
+  Lumiere; top floor down, penthouses first). Each runner **Takes** orders into their own basket (it becomes For
+  dispatch, and shows as "With <name>" for the other runner), then marks them Delivered / Paid, sets the payment mode
+  and adds notes. Statuses only move forward unless explicitly undone. **Works offline** in a normal phone browser
+  tab: taps are saved on the phone and sync automatically when signal returns, and the page opens with no signal
+  once it has been opened online (service worker `public/sw.js`, production builds only)
 - **Sales** — record what was actually made and sold per food item per day, with a "Sale" (discounted) price
-  option; a regular order automatically carries its quantity/revenue into Sales so nothing has to be logged twice
+  option; a regular order automatically carries its quantity/revenue into Sales so nothing has to be logged twice.
+  **Cost** and **Net income** columns per row: the dish's tagged market costs that day (leftovers sold as Sale carry
+  none), and for Rice each purchase ("Bigas"/"Rice" on Expenses) spread over the servings sold until the next one
 - **Inventory** — stock counts for items made in a batch and sold down over several days (currently desserts),
   instead of made-and-sold-fresh daily like the rest of the menu; restock when a new batch is made, and a sale
   (from here, or from a customer order) draws down the same stock and still logs onto Sales/Dashboard
-- **Market Costs** — log a market trip's ingredients/supplies, one or several items at once
+- **Market Costs** — log a market trip's ingredients, typed, pasted (**Paste list**) or read from a photo of the
+  handwritten list (**Scan list**, via Google Gemini). Set the menu of the days the trip buys for (up to 7; same
+  menus as Orders — adding the first dish to an empty day also adds Rice), then each item is matched to the dish it
+  was bought for: one dish, **Shared** (split evenly across the ticked dishes, e.g. ₱30 over 3 dishes = ₱10 each),
+  or **→ Expenses** (rice, utensils, ingredients for stock-tracked desserts — saved on the Expenses page as
+  "Market supplies"). The app remembers what each ingredient is bought for, so tags fill themselves and only
+  amounts change. Rice, Utensils, Inventory-tracked desserts, old "sale" copies and a day's Sale-only leftovers
+  aren't offered as dishes. The table groups each day by dish
 - **Expenses** — log other business costs (gas, packaging, delivery, etc.), categorized (Gas/Fuel, Packaging,
   Transportation, Supplies/Equipment, Utilities, Marketing, Withdrawal, Personal Use, Other), with batch category
   edits across selected rows
@@ -19,8 +34,13 @@ An admin web app for running a home-cooked Filipino food (ulam) selling and cate
   separate from money actually spent
 - **Food Items** — set cost price / selling price per dish, active/inactive status
 - **Dashboard** — totals and a daily chart for a date range, an independent "Right now" day snapshot (today's
-  sales, net income, unpaid orders, pending deliveries), and Top 10 food items / Top customers
+  sales, net income, unpaid orders, pending deliveries), Top 10 food items / Top customers, and **Cost & profit per
+  dish** (dish-tagged market costs vs. that dish's sales, with shared costs split by sales)
 - **Users** — multi-user access with an approval gate (see Authentication below)
+- **Dev tools** (local `npm run dev` only — the page 404s in production) — import production's data into the dev
+  database: preview row counts, then replace dev's data in one transaction (production is only read). Dev logins
+  are kept unless "Also copy users" is ticked. Reads the production address from `PRODUCTION_DATABASE_URL` or,
+  if unset, `DATABASE_URL` in `.env`
 
 The app auto-refreshes open pages periodically so data stays current across multiple devices open at once, and
 surfaces action results (created/updated/deleted, or a validation error) as an auto-dismissing toast.
@@ -29,8 +49,8 @@ surfaces action results (created/updated/deleted, or a validation error) as an a
 
 - [Next.js](https://nextjs.org) (App Router, TypeScript, Tailwind CSS) — pinned to a specific 16.x build; see
   [AGENTS.md](AGENTS.md) before assuming any Next.js API behaves like an older/standard release
-- [Prisma](https://www.prisma.io) + Postgres (`@prisma/adapter-pg`, no migrations — schema changes go through
-  `npm run db:push`)
+- [Prisma](https://www.prisma.io) + Postgres (`@prisma/adapter-pg`) — schema changes are Prisma migrations in
+  `prisma/migrations/`, applied automatically on every Vercel deploy (see "Changing the database schema" below)
 - [Auth.js (NextAuth v5)](https://authjs.dev) — credentials login plus optional Google OAuth
 - [Recharts](https://recharts.org) — dashboard chart
 - [Vitest](https://vitest.dev) — unit tests for pure helpers (`src/lib`); everything else is verified by hand
@@ -49,14 +69,17 @@ Copy `.env.example` to `.env` and fill in:
 
 - `DATABASE_URL` / `DIRECT_URL` — from your Postgres provider
 - `AUTH_SECRET` — generate with `npx auth secret`
+- `GEMINI_API_KEY` (optional) — enables **Scan list** on Market Costs; a free key from Google AI Studio
+  (aistudio.google.com → Get API key; a Gemini app subscription does not include one). `GEMINI_MODEL` optionally
+  overrides the model (default `gemini-3.5-flash-lite`)
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (optional) — enables "Sign in with Google" on the login page; see
   the comments in `.env.example` for the redirect URI and approval-gate behavior
 
-### 3. Install dependencies, push the schema, and create your first user
+### 3. Install dependencies, create the tables, and create your first user
 
 ```bash
 npm install
-npm run db:push
+npx prisma migrate deploy
 npm run create-user -- you@example.com yourPassword "Your Name"
 ```
 
@@ -82,14 +105,42 @@ Runs the Vitest unit suite (pure helpers in `src/lib`). Everything else — Serv
 is verified manually against a real dev database; see `scripts/create-user.mjs` for spinning up a throwaway
 account to test with.
 
+### Git hooks (husky)
+
+`npm install` sets up two git hooks automatically (via the `prepare` script):
+
+- **pre-commit** — runs ESLint (with `--fix`, zero warnings allowed) on just the files being committed
+  (`lint-staged`, configured in `package.json`).
+- **pre-push** — runs the TypeScript check and the unit tests (`.husky/pre-push`).
+
+If a hook fails, fix what it reports and try again. On Vercel there is no `.git` folder, so husky skips setup
+there without failing the build.
+
+### Changing the database schema
+
+1. Edit `prisma/schema.prisma`.
+2. Run `npm run db:migrate -- --name short-description` (e.g. `--name add-order-source`). This writes a new SQL
+   file under `prisma/migrations/` and applies it to the **dev** database (`.env.development`).
+3. Test locally, then commit the migration folder together with the code that uses it.
+4. Deploy as usual. The `build` script runs `prisma migrate deploy` before `next build`, so each deployment
+   applies any new migrations to the database it's configured with (Preview → dev database, Production →
+   production database). If a migration fails, the build fails and the previous deployment stays live.
+
+Don't use `prisma db push` anymore — it changes a database without recording a migration, so the next
+`migrate deploy` would find the database out of step with `prisma/migrations/`. `npm run db:status` shows whether
+a database has every migration applied.
+
 ### Deploying to Vercel
 
 1. Push this repo to GitHub.
 2. Import it into [Vercel](https://vercel.com/new).
 3. Add the same environment variables from your `.env` (`DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, and the
-   `GOOGLE_CLIENT_*` pair if you're using Google sign-in) in the Vercel project settings.
-4. Deploy. The `build` script runs `prisma generate` automatically; run `npm run db:push` locally (pointed at the
-   same production database) once to create the tables, then `npm run create-user` for your first account.
+   `GOOGLE_CLIENT_*` pair if you're using Google sign-in) in the Vercel project settings. `DIRECT_URL` (the
+   non-pooled connection, used for migrations) can be left out if the Neon integration already provides
+   `DATABASE_URL_UNPOOLED`. Give Preview its own (dev) database: Preview builds run migrations too, so a Preview
+   pointed at production would apply unmerged migrations to production.
+4. Deploy. The `build` script runs `prisma generate` and `prisma migrate deploy` automatically, creating the
+   tables on a fresh database; then run `npm run create-user` (pointed at that database) for your first account.
 
 ### Notes
 

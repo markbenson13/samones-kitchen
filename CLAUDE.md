@@ -30,6 +30,42 @@ Sales, or dates. See [README.md](README.md) for the feature list and setup.
   parse a form's date input through `parseDateInput()` (throws on an unparseable string instead of writing an
   Invalid Date).
 
+## Market Costs dish tagging
+
+- A market cost is tagged to one dish (`foodItemId`), **Shared** (`isShared` + `sharedFoodItemIds`, split evenly
+  with `splitEvenly`; an empty list means an older cost split by sales), or untagged. Rows tagged **→ Expenses**
+  are never market costs: `createMarketCosts` saves them as `Expense` rows in category "Market supplies".
+  It skips any already on the Expenses page (same day, amount and item — `src/lib/expense-duplicates.ts`), and
+  `upsertExpense` refuses a hand-typed copy of a "Market supplies" expense.
+- What counts as a dish there is decided in `src/lib/trip-dishes.ts`: not Rice/Utensils/sale copies
+  (`isAddOnOrSaleCopy`), not Inventory-tracked items, and not a day's Sale-only leftovers
+  (`src/lib/sale-only-dishes.ts`). Apply the same rules wherever dish choices are built (page, scan action).
+- Tag memory (`src/lib/dish-memory.ts`) is built from past market costs plus "Market supplies" expenses; keep both
+  sources if either changes.
+
+## Delivery run (offline)
+
+- Taps on `/deliveries` are queued in localStorage (`src/app/(admin)/deliveries/delivery-sync.ts`) and sent in
+  batches to `applyDeliveryUpdates`. The same rules exist twice: on the phone (`applyToStop` in
+  `src/lib/delivery-offline.ts`, for instant offline updates) and on the server (`src/app/actions/deliveries.ts`) —
+  change both together. Statuses only move forward unless `undo` is set, which is what makes late or repeated syncs
+  safe; another runner's basket can't be taken or released.
+- The delivery actions return `{ signedOut: true }` instead of throwing, because production hides thrown messages
+  and the page must tell "signed out" from "no signal". `/deliveries` is skipped by `AutoRefresh` (it syncs itself).
+- `public/sw.js` (registered only in production builds) serves `/deliveries` network-first with an offline fallback
+  and caches `/_next/static/`. The app's built-in browser pane can't run service workers; test it in Chrome.
+
+## Schema changes
+
+- **Schema changes are Prisma migrations, never `prisma db push`.** Run `npm run db:migrate -- --name <change>`
+  (applies to the dev DB via `.env.development` and writes `prisma/migrations/<timestamp>_<change>/`), and commit
+  that folder with the code. The Vercel `build` script runs `prisma migrate deploy`, so every deploy migrates its
+  own database. `db push` leaves no migration behind, so production would never receive the change — that's how
+  the Orders page once crashed on a missing `Order.orderSource` column. `0_init` is a baseline marked as already
+  applied on the existing dev and production databases (`prisma migrate resolve --applied 0_init`); never edit it.
+- Prefer additive changes (new nullable/defaulted columns). A migration that drops or renames a column destroys
+  data on deploy — call it out to the user before committing it.
+
 ## UI conventions
 
 - **Filter forms use `<FilterForm>` (`src/components/filter-form.tsx`), never a plain `<form>`.** A native GET

@@ -12,17 +12,43 @@ import {
   Wallet,
   Package,
   PiggyBank,
+  Wrench,
+  Truck,
 } from "lucide-react";
 
-const NAV_LINKS = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/food-items", label: "Food Items", icon: UtensilsCrossed },
-  { href: "/inventory", label: "Inventory", icon: Package },
-  { href: "/orders", label: "Orders", icon: ClipboardList },
-  { href: "/sales", label: "Sales", icon: Receipt },
-  { href: "/market-costs", label: "Market Costs", icon: ShoppingBasket },
-  { href: "/expenses", label: "Expenses", icon: Wallet },
-  { href: "/savings", label: "Savings", icon: PiggyBank },
+type NavItem = { href: string; label: string; icon: LucideIcon };
+
+// Ordered by how the kitchen works: Dashboard always first, then the pages
+// used every day, then money, then setup that rarely changes.
+const NAV_GROUPS: { label: string | null; links: NavItem[] }[] = [
+  { label: null, links: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }] },
+  {
+    label: "Daily",
+    links: [
+      { href: "/orders", label: "Orders", icon: ClipboardList },
+      { href: "/deliveries", label: "Delivery run", icon: Truck },
+      { href: "/market-costs", label: "Market Costs", icon: ShoppingBasket },
+      { href: "/sales", label: "Sales", icon: Receipt },
+      { href: "/inventory", label: "Inventory", icon: Package },
+    ],
+  },
+  {
+    label: "Money",
+    links: [
+      { href: "/expenses", label: "Expenses", icon: Wallet },
+      { href: "/savings", label: "Savings", icon: PiggyBank },
+    ],
+  },
+  {
+    label: "Setup",
+    links: [
+      { href: "/food-items", label: "Food Items", icon: UtensilsCrossed },
+      // Local development only (npm run dev): the page itself 404s elsewhere.
+      ...(process.env.NODE_ENV === "development"
+        ? [{ href: "/dev-tools", label: "Dev tools", icon: Wrench }]
+        : []),
+    ],
+  },
 ];
 
 export function NavLink({
@@ -69,15 +95,28 @@ export function NavLinks({
 }) {
   return (
     <nav className="flex flex-col gap-1">
-      {NAV_LINKS.map((link) => (
-        <NavLink
-          key={link.href}
-          href={link.href}
-          label={link.label}
-          icon={link.icon}
-          collapsed={collapsed}
-          onNavigate={onNavigate}
-        />
+      {NAV_GROUPS.map((group) => (
+        <div key={group.label ?? "top"} className="flex flex-col gap-1">
+          {group.label &&
+            (collapsed ? (
+              // No room for a label when collapsed: a thin divider instead.
+              <hr className="mx-2 my-1.5 border-brand-tan" aria-hidden />
+            ) : (
+              <p className="px-3 pt-3 pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-brown-light/70">
+                {group.label}
+              </p>
+            ))}
+          {group.links.map((link) => (
+            <NavLink
+              key={link.href}
+              href={link.href}
+              label={link.label}
+              icon={link.icon}
+              collapsed={collapsed}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </div>
       ))}
     </nav>
   );

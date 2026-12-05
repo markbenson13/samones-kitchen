@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMoney, toNumber } from "./money";
+import { formatMoney, splitEvenly, toNumber } from "./money";
 
 describe("formatMoney", () => {
   it("formats a number as PHP currency", () => {
@@ -43,5 +43,19 @@ describe("toNumber", () => {
     let total = 0;
     for (const row of rows) total += toNumber(row);
     expect(total).toBe(130);
+  });
+});
+
+describe("splitEvenly", () => {
+  it("splits to the centavo and always adds back up", () => {
+    expect(splitEvenly(30, 3)).toEqual([10, 10, 10]);
+    expect(splitEvenly(100, 3)).toEqual([33.34, 33.33, 33.33]);
+    expect(splitEvenly(0.05, 2)).toEqual([0.03, 0.02]);
+    const parts = splitEvenly(123.45, 7);
+    expect(Math.round(parts.reduce((a, b) => a + b, 0) * 100)).toBe(12345);
+  });
+
+  it("returns nothing for zero parts", () => {
+    expect(splitEvenly(30, 0)).toEqual([]);
   });
 });

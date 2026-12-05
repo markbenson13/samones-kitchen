@@ -15,6 +15,7 @@ import {
   type SortState,
 } from "@/components/sortable-header";
 import { STICKY_TABLE_WRAPPER, STICKY_THEAD } from "@/components/sticky-table";
+import { Tooltip } from "@/components/tooltip";
 
 type SaleRow = {
   id: string;
@@ -28,6 +29,11 @@ type SaleRow = {
   foodItemName: string;
   foodItemCategory: string | null;
   date: string;
+  // Ingredient cost carried by this row (null = unknown, shown as "—") and
+  // Total minus that cost. Rice's cost is an estimate on the current bag.
+  cost: number | null;
+  netIncome: number | null;
+  costEstimated: boolean;
 };
 
 type Group = {
@@ -43,7 +49,8 @@ type SortKey =
   | "quantity"
   | "leftover"
   | "unitPrice"
-  | "total";
+  | "total"
+  | "net";
 
 function sortItems(items: SaleRow[], sort: SortState<SortKey>) {
   if (!sort) {
@@ -81,6 +88,12 @@ function sortItems(items: SaleRow[], sort: SortState<SortKey>) {
         return (
           sign * compareValues(toNumber(a.totalAmount), toNumber(b.totalAmount))
         );
+      case "net":
+        // Unknown net income sorts last either way.
+        if (a.netIncome === null || b.netIncome === null) {
+          return (a.netIncome === null ? 1 : 0) - (b.netIncome === null ? 1 : 0);
+        }
+        return sign * compareValues(a.netIncome, b.netIncome);
     }
   });
 }
@@ -92,6 +105,8 @@ export function SalesTable({
   onEdit,
   totalLabel,
   total,
+  netTotal,
+  lastRicePurchase,
 }: {
   groups: Group[];
   deleteAction: (id: string) => void | Promise<void>;
@@ -99,6 +114,9 @@ export function SalesTable({
   onEdit: (sale: SaleRow) => void;
   totalLabel: string;
   total: number;
+  netTotal: number;
+  // e.g. "Oct 28, 2026" — shown in the rice "est." tooltip.
+  lastRicePurchase: string | null;
 }) {
   const [sort, setSort] = useState<SortState<SortKey>>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -190,6 +208,17 @@ export function SalesTable({
             currentSort={sort}
             onSort={(key) => setSort(nextSortState(sort, key))}
           />
+          <th className="px-4 py-3">
+            <Tooltip content="Ingredient cost: the dish's tagged market costs that day, or for rice, each bag spread over the servings it covered.">
+              Cost
+            </Tooltip>
+          </th>
+          <SortableHeader
+            label="Net income"
+            sortKey="net"
+            currentSort={sort}
+            onSort={(key) => setSort(nextSortState(sort, key))}
+          />
           <th className="px-4 py-3" />
         </tr>
       </thead>
@@ -199,7 +228,7 @@ export function SalesTable({
           label={group.label}
           labelColSpan={6}
           subtotal={formatMoney(group.subtotal)}
-          trailingColSpan={1}
+          trailingColSpan={3}
         >
           {group.items.map((sale) => {
             return (
@@ -232,18 +261,56 @@ export function SalesTable({
                     sale.leftover < 0 ? "text-red-600" : "text-brand-brown-light"
                   }`}
                 >
-                  {sale.leftover}
-                  {sale.leftover < 0 && (
-                    <span
-                      className="ml-1 cursor-help"
-                      title="Sold more than Tubs made — update Tubs made to fix this."
-                    >
-                      ⚠
-                    </span>
+                  {sale.leftover < 0 ? (
+                    <Tooltip content="Sold more than Tubs made — orders passed the recorded Tubs made. Edit this row and update Tubs made to fix it.">
+                      {sale.leftover} ⚠
+                    </Tooltip>
+                  ) : (
+                    sale.leftover
                   )}
                 </td>
                 <td className="px-4 py-3">{formatMoney(sale.unitPrice)}</td>
                 <td className="px-4 py-3">{formatMoney(sale.totalAmount)}</td>
+                <td className="px-4 py-3 text-brand-brown-light">
+                  {sale.cost === null ? (
+                    <Tooltip content="No market costs are tagged to this dish for this day, so its cost (and net income) isn't known.">
+                      —
+                    </Tooltip>
+                  ) : sale.costEstimated ? (
+                    <Tooltip
+                      content={`Estimated from the previous rice purchase's cost per serving — it becomes exact once the next rice purchase is logged on Expenses (as "Bigas" or "Rice").${
+                        lastRicePurchase ? ` Last rice purchase logged: ${lastRicePurchase}.` : ""
+                      }`}
+                    >
+                      {formatMoney(sale.cost)} <span className="text-xs">est.</span>
+                    </Tooltip>
+                  ) : sale.cost === 0 && sale.isSale ? (
+                    <Tooltip content="Leftovers sold at the Sale price — their cost was already counted on the day this dish was cooked.">
+                      {formatMoney(sale.cost)} <span className="text-xs">leftover</span>
+                    </Tooltip>
+                  ) : (
+                    formatMoney(sale.cost)
+                  )}
+                </td>
+                <td
+                  className={`px-4 py-3 font-medium ${
+                    sale.netIncome === null
+                      ? "text-brand-brown-light"
+                      : sale.netIncome < 0
+                        ? "text-red-600"
+                        : "text-emerald-700"
+                  }`}
+                >
+                  {sale.netIncome === null ? (
+                    <Tooltip content="Unknown — no market costs are tagged to this dish for this day.">—</Tooltip>
+                  ) : sale.netIncome < 0 ? (
+                    <Tooltip content="The ingredient cost was higher than what this row sold for.">
+                      {formatMoney(sale.netIncome)}
+                    </Tooltip>
+                  ) : (
+                    formatMoney(sale.netIncome)
+                  )}
+                </td>
                 <td className="px-4 py-3 text-right">
                   <div className="flex items-center justify-end gap-3">
                     <button
@@ -292,6 +359,12 @@ export function SalesTable({
           </td>
           <td className="px-4 py-3 font-semibold text-brand-brown">
             {formatMoney(total)}
+          </td>
+          <td />
+          <td className="px-4 py-3 font-semibold text-brand-brown">
+            <Tooltip content="Net income of the rows whose cost is known — rows showing “—” aren't included.">
+              {formatMoney(netTotal)}
+            </Tooltip>
           </td>
           <td />
         </tr>

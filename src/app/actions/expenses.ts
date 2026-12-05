@@ -2,7 +2,10 @@
 
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-import { parseDateInput } from "@/lib/date";
+import { formatRangeDate, parseDateInput, utcDateKey } from "@/lib/date";
+import { formatMoney } from "@/lib/money";
+import { EXPENSE_CATEGORY } from "@/lib/market-list";
+import { isSameExpense } from "@/lib/expense-duplicates";
 import { revalidatePath } from "next/cache";
 import { EXPENSE_CATEGORIES } from "@/lib/expense-categories";
 
@@ -32,6 +35,24 @@ export async function upsertExpense(formData: FormData) {
   if (id) {
     await prisma.expense.update({ where: { id }, data });
   } else {
+    // Rice, utensils and dessert ingredients are usually added automatically
+    // from Market Costs ("Market supplies") — refuse a hand-typed copy of the
+    // same purchase (same day, amount and item) instead of counting it twice.
+    const fromMarket = await prisma.expense.findMany({
+      where: { date, category: EXPENSE_CATEGORY },
+      select: { description: true, amount: true, date: true },
+    });
+    const duplicate = fromMarket.find((existing) =>
+      isSameExpense(
+        { description, amount, date: utcDateKey(date) },
+        { description: existing.description, amount: Number(existing.amount), date: utcDateKey(existing.date) }
+      )
+    );
+    if (duplicate) {
+      throw new Error(
+        `Already added from Market Costs: "${duplicate.description}" ${formatMoney(Number(duplicate.amount))} on ${formatRangeDate(date)}.`
+      );
+    }
     await prisma.expense.create({ data });
   }
 
