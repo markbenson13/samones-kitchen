@@ -29,8 +29,8 @@ surfaces action results (created/updated/deleted, or a validation error) as an a
 
 - [Next.js](https://nextjs.org) (App Router, TypeScript, Tailwind CSS) — pinned to a specific 16.x build; see
   [AGENTS.md](AGENTS.md) before assuming any Next.js API behaves like an older/standard release
-- [Prisma](https://www.prisma.io) + Postgres (`@prisma/adapter-pg`, no migrations — schema changes go through
-  `npm run db:push`)
+- [Prisma](https://www.prisma.io) + Postgres (`@prisma/adapter-pg`) — schema changes are Prisma migrations in
+  `prisma/migrations/`, applied automatically on every Vercel deploy (see "Changing the database schema" below)
 - [Auth.js (NextAuth v5)](https://authjs.dev) — credentials login plus optional Google OAuth
 - [Recharts](https://recharts.org) — dashboard chart
 - [Vitest](https://vitest.dev) — unit tests for pure helpers (`src/lib`); everything else is verified by hand
@@ -52,11 +52,11 @@ Copy `.env.example` to `.env` and fill in:
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (optional) — enables "Sign in with Google" on the login page; see
   the comments in `.env.example` for the redirect URI and approval-gate behavior
 
-### 3. Install dependencies, push the schema, and create your first user
+### 3. Install dependencies, create the tables, and create your first user
 
 ```bash
 npm install
-npm run db:push
+npx prisma migrate deploy
 npm run create-user -- you@example.com yourPassword "Your Name"
 ```
 
@@ -82,14 +82,31 @@ Runs the Vitest unit suite (pure helpers in `src/lib`). Everything else — Serv
 is verified manually against a real dev database; see `scripts/create-user.mjs` for spinning up a throwaway
 account to test with.
 
+### Changing the database schema
+
+1. Edit `prisma/schema.prisma`.
+2. Run `npm run db:migrate -- --name short-description` (e.g. `--name add-order-source`). This writes a new SQL
+   file under `prisma/migrations/` and applies it to the **dev** database (`.env.development`).
+3. Test locally, then commit the migration folder together with the code that uses it.
+4. Deploy as usual. The `build` script runs `prisma migrate deploy` before `next build`, so each deployment
+   applies any new migrations to the database it's configured with (Preview → dev database, Production →
+   production database). If a migration fails, the build fails and the previous deployment stays live.
+
+Don't use `prisma db push` anymore — it changes a database without recording a migration, so the next
+`migrate deploy` would find the database out of step with `prisma/migrations/`. `npm run db:status` shows whether
+a database has every migration applied.
+
 ### Deploying to Vercel
 
 1. Push this repo to GitHub.
 2. Import it into [Vercel](https://vercel.com/new).
 3. Add the same environment variables from your `.env` (`DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, and the
-   `GOOGLE_CLIENT_*` pair if you're using Google sign-in) in the Vercel project settings.
-4. Deploy. The `build` script runs `prisma generate` automatically; run `npm run db:push` locally (pointed at the
-   same production database) once to create the tables, then `npm run create-user` for your first account.
+   `GOOGLE_CLIENT_*` pair if you're using Google sign-in) in the Vercel project settings. `DIRECT_URL` (the
+   non-pooled connection, used for migrations) can be left out if the Neon integration already provides
+   `DATABASE_URL_UNPOOLED`. Give Preview its own (dev) database: Preview builds run migrations too, so a Preview
+   pointed at production would apply unmerged migrations to production.
+4. Deploy. The `build` script runs `prisma generate` and `prisma migrate deploy` automatically, creating the
+   tables on a fresh database; then run `npm run create-user` (pointed at that database) for your first account.
 
 ### Notes
 

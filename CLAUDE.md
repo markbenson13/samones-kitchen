@@ -30,6 +30,17 @@ Sales, or dates. See [README.md](README.md) for the feature list and setup.
   parse a form's date input through `parseDateInput()` (throws on an unparseable string instead of writing an
   Invalid Date).
 
+## Schema changes
+
+- **Schema changes are Prisma migrations, never `prisma db push`.** Run `npm run db:migrate -- --name <change>`
+  (applies to the dev DB via `.env.development` and writes `prisma/migrations/<timestamp>_<change>/`), and commit
+  that folder with the code. The Vercel `build` script runs `prisma migrate deploy`, so every deploy migrates its
+  own database. `db push` leaves no migration behind, so production would never receive the change — that's how
+  the Orders page once crashed on a missing `Order.orderSource` column. `0_init` is a baseline marked as already
+  applied on the existing dev and production databases (`prisma migrate resolve --applied 0_init`); never edit it.
+- Prefer additive changes (new nullable/defaulted columns). A migration that drops or renames a column destroys
+  data on deploy — call it out to the user before committing it.
+
 ## UI conventions
 
 - **Filter forms use `<FilterForm>` (`src/components/filter-form.tsx`), never a plain `<form>`.** A native GET
