@@ -43,6 +43,18 @@ Sales, or dates. See [README.md](README.md) for the feature list and setup.
 - Tag memory (`src/lib/dish-memory.ts`) is built from past market costs plus "Market supplies" expenses; keep both
   sources if either changes.
 
+## Delivery run (offline)
+
+- Taps on `/deliveries` are queued in localStorage (`src/app/(admin)/deliveries/delivery-sync.ts`) and sent in
+  batches to `applyDeliveryUpdates`. The same rules exist twice: on the phone (`applyToStop` in
+  `src/lib/delivery-offline.ts`, for instant offline updates) and on the server (`src/app/actions/deliveries.ts`) —
+  change both together. Statuses only move forward unless `undo` is set, which is what makes late or repeated syncs
+  safe; another runner's basket can't be taken or released.
+- The delivery actions return `{ signedOut: true }` instead of throwing, because production hides thrown messages
+  and the page must tell "signed out" from "no signal". `/deliveries` is skipped by `AutoRefresh` (it syncs itself).
+- `public/sw.js` (registered only in production builds) serves `/deliveries` network-first with an offline fallback
+  and caches `/_next/static/`. The app's built-in browser pane can't run service workers; test it in Chrome.
+
 ## Schema changes
 
 - **Schema changes are Prisma migrations, never `prisma db push`.** Run `npm run db:migrate -- --name <change>`

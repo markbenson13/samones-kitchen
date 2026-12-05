@@ -176,6 +176,12 @@ model Order {
   // singleton group (keyed by their own id) wherever grouping happens.
   orderGroupId String?
 
+  // Delivery run: which runner has this order in their basket (their sign-in
+  // email) and since when. Shared by the whole batch, like deliveryStatus.
+  // Null = not taken yet.
+  claimedBy String?
+  claimedAt DateTime?
+
   foodItemId String
   foodItem   FoodItem @relation(fields: [foodItemId], references: [id], onDelete: Restrict)
 

@@ -5,6 +5,12 @@ An admin web app for running a home-cooked Filipino food (ulam) selling and cate
 - **Orders** — take customer pre-orders for a "Managing day," track payment/delivery status (Pending → For
   dispatch → Delivered), mode of payment (GCash by default, Maya, Bank Transfer, Cash) and where the order came
   from (Viber/Facebook), edit or add items to an existing order
+- **Delivery run** — the day's not-yet-delivered orders in walking order (Amina, Soraya, Kiran, Astra, Celeste,
+  Lumiere; top floor down, penthouses first). Each runner **Takes** orders into their own basket (it becomes For
+  dispatch, and shows as "With <name>" for the other runner), then marks them Delivered / Paid, sets the payment mode
+  and adds notes. Statuses only move forward unless explicitly undone. **Works offline** in a normal phone browser
+  tab: taps are saved on the phone and sync automatically when signal returns, and the page opens with no signal
+  once it has been opened online (service worker `public/sw.js`, production builds only)
 - **Sales** — record what was actually made and sold per food item per day, with a "Sale" (discounted) price
   option; a regular order automatically carries its quantity/revenue into Sales so nothing has to be logged twice.
   **Cost** and **Net income** columns per row: the dish's tagged market costs that day (leftovers sold as Sale carry

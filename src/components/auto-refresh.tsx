@@ -11,7 +11,9 @@ const POLL_INTERVAL_MS = 15000;
 // — repeating all of that every 15s for a tab just sitting open adds up to
 // real, wasted DB load. The other admin pages are cheap enough that polling
 // them is fine.
-const SKIP_INTERVAL_PATHS = ["/dashboard"];
+// The Delivery run refreshes itself (and keeps working offline), so a
+// router.refresh() there would only fail without signal.
+const SKIP_INTERVAL_PATHS = ["/dashboard", "/deliveries"];
 
 // Periodically re-fetches the current page's server data so a change made
 // on another device (or by another admin) shows up here without a manual
