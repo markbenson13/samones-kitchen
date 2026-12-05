@@ -7,7 +7,9 @@ import { IncomeChart } from "./income-chart";
 import { SubmitButton } from "@/components/submit-button";
 import { StatCard } from "@/components/stat-card";
 import { FilterForm } from "@/components/filter-form";
-import { computeDishProfit } from "@/lib/dish-profit";
+import { formatSellOutTime, sellOutRanking } from "@/lib/sell-out";
+import { isAddOnOrSaleCopy } from "@/lib/trip-dishes";
+import { TopCustomers, TopFoodItems } from "./ranked-lists";
 
 const DEFAULT_RANGE_DAYS = 30;
 const MAX_CHART_DAYS = 366;
@@ -49,8 +51,6 @@ export default async function DashboardPage({
     )
   );
 
-  const dateRangeWhere = { date: { gte: fromDate, lt: toDateExclusive } };
-
   // Each query here is a separate round trip to the database, and in
   // practice that round-trip latency doesn't shrink by firing them
   // concurrently (measured: Promise.all isn't reliably faster than
@@ -61,14 +61,14 @@ export default async function DashboardPage({
   // pending) become one query using FILTER instead of two.
   const [
     dailyRows,
-    topItemGroups,
-    rangeOrders,
+    allOrders,
     [unpaidPendingAgg],
     selectedDaySales,
     selectedDayCosts,
     allFoodItems,
-    costsByDishGroups,
-    sharedCosts,
+    cookedDays,
+    stockTracked,
+    allTimeItemGroups,
   ] = await Promise.all([
     // amount comes back as a Decimal instance (the pg driver adapter's
     // NUMERIC mapping), not a plain string — toNumber() below handles that,
@@ -97,25 +97,24 @@ export default async function DashboardPage({
       FROM "Saving"
       WHERE date >= ${fromDate} AND date < ${toDateExclusive}
     `,
-    prisma.sale.groupBy({
-      by: ["foodItemId"],
-      where: dateRangeWhere,
-      _sum: { totalAmount: true, quantity: true },
-    }),
-    // For "Top customers" below — fetched raw (not Prisma groupBy) so
+    // All time, for "Top customers" and "Fastest sellers" below (neither
+    // follows the date filter). For customers it's fetched raw (not Prisma groupBy) so
     // batches (orderGroupId ?? id) can be deduped in JS; groupBy alone would
     // either collapse every legacy orderGroupId:null row into one group or
     // count each line item as its own "order". Unpaid/pending below don't
     // need this same row-level fetch — COALESCE(...) in SQL dedupes batches
     // directly, so only a count/sum comes back, not every matching row.
     prisma.order.findMany({
-      where: dateRangeWhere,
       select: {
         customerName: true,
         orderGroupId: true,
         id: true,
         quantity: true,
         unitPrice: true,
+        isSale: true,
+        date: true,
+        foodItemId: true,
+        createdAt: true,
       },
     }),
     // All-time, deliberately not date-scoped — "unpaid"/"pending" are
@@ -150,17 +149,18 @@ export default async function DashboardPage({
     }),
     // Fetched in full (the table's tiny) so the Top 10 food items' names
     // below don't need a second, dependent round trip after this batch.
-    prisma.foodItem.findMany({ select: { id: true, name: true } }),
-    // Market costs in range per dish tag, for "Cost & profit per dish"…
-    prisma.marketCost.groupBy({
-      by: ["foodItemId"],
-      where: { ...dateRangeWhere, isShared: false },
-      _sum: { amount: true },
+    prisma.foodItem.findMany({ select: { id: true, name: true, category: true } }),
+    // "Fastest sellers" (all time): each day's tubs made vs sold, and when
+    // each regular order was entered.
+    prisma.sale.findMany({
+      where: { isSale: false, quantityMade: { gt: 0 } },
+      select: { date: true, foodItemId: true, quantity: true, quantityMade: true },
     }),
-    // …and shared ones individually, each split evenly across its dishes.
-    prisma.marketCost.findMany({
-      where: { ...dateRangeWhere, isShared: true },
-      select: { amount: true, sharedFoodItemIds: true },
+    prisma.inventory.findMany({ select: { foodItemId: true } }),
+    // "Top food items → By revenue": all time, not the date filter.
+    prisma.sale.groupBy({
+      by: ["foodItemId"],
+      _sum: { totalAmount: true, quantity: true },
     }),
   ]);
 
@@ -213,40 +213,60 @@ export default async function DashboardPage({
   // market costs, deliberately excluding expenses.
   const selectedDayNetIncome = selectedDaySalesTotal - selectedDayCostsTotal;
 
-  const topTenGroups = [...topItemGroups]
-    .sort(
-      (a, b) =>
-        toNumber(b._sum.totalAmount?.toString() ?? "0") -
-        toNumber(a._sum.totalAmount?.toString() ?? "0")
-    )
-    .slice(0, 10);
+  // Every food item ever sold, highest revenue first (the card shows 10 and
+  // can expand to all).
+  const revenueGroups = [...allTimeItemGroups].sort(
+    (a, b) =>
+      toNumber(b._sum.totalAmount?.toString() ?? "0") -
+      toNumber(a._sum.totalAmount?.toString() ?? "0")
+  );
   const nameById = new Map(allFoodItems.map((f) => [f.id, f.name]));
-  const topTen = topTenGroups.map((group) => ({
+  // Food Items category, for the card's category chips (null = uncategorized).
+  const categoryById = new Map(allFoodItems.map((f) => [f.id, f.category]));
+  const foodByRevenue = revenueGroups.map((group) => ({
     id: group.foodItemId,
     name: nameById.get(group.foodItemId) ?? "Unknown item",
+    category: categoryById.get(group.foodItemId) ?? null,
     revenue: toNumber(group._sum.totalAmount?.toString() ?? "0"),
     quantity: group._sum.quantity ?? 0,
   }));
 
-  const dishProfit = computeDishProfit(
-    [
-      ...costsByDishGroups.map((group) => ({
-        foodItemId: group.foodItemId,
-        isShared: false,
-        amount: toNumber(group._sum.amount?.toString() ?? "0"),
-      })),
-      ...sharedCosts.map((cost) => ({
-        foodItemId: null,
-        isShared: true,
-        sharedFoodItemIds: cost.sharedFoodItemIds,
-        amount: toNumber(cost.amount.toString()),
-      })),
-    ],
-    topItemGroups.map((group) => ({
-      foodItemId: group.foodItemId,
-      revenue: toNumber(group._sum.totalAmount?.toString() ?? "0"),
-    }))
+  // Fastest sellers, all time — only cooked dishes: not Desserts (by Food
+  // Items category), stock-tracked items, Rice, Utensils or sale copies.
+  const stockTrackedIds = new Set(stockTracked.map((item) => item.foodItemId));
+  const dessertIds = new Set(
+    allFoodItems.filter((item) => item.category === "Desserts").map((item) => item.id)
   );
+  const fastestSellers = sellOutRanking(
+    cookedDays
+      .filter(
+        (day) =>
+          !stockTrackedIds.has(day.foodItemId) &&
+          !dessertIds.has(day.foodItemId) &&
+          !isAddOnOrSaleCopy(nameById.get(day.foodItemId) ?? "")
+      )
+      .map((day) => ({
+        date: utcDateKey(day.date),
+        foodItemId: day.foodItemId,
+        made: day.quantityMade,
+        sold: day.quantity,
+      })),
+    allOrders.filter((order) => !order.isSale).map((order) => ({
+      date: utcDateKey(order.date),
+      foodItemId: order.foodItemId,
+      quantity: order.quantity,
+      enteredAt: order.createdAt,
+    }))
+  ).map((row) => ({
+    id: row.foodItemId,
+    name: nameById.get(row.foodItemId) ?? "Unknown item",
+    category: categoryById.get(row.foodItemId) ?? null,
+    typical: formatSellOutTime(row.typicalMinutes),
+    fastest: formatSellOutTime(row.fastestMinutes),
+    soldOutDays: row.soldOutDays,
+    cookedDays: row.cookedDays,
+    typicalMade: row.typicalMade,
+  }));
 
   // Pre-dates the tower+building customer code — a bare "A-1234" was
   // recorded back when the code was just the building's first letter, and
@@ -264,7 +284,7 @@ export default async function DashboardPage({
     string,
     { batchKeys: Set<string>; totalSpend: number }
   >();
-  for (const order of rangeOrders) {
+  for (const order of allOrders) {
     const customerName = normalizeForRanking(order.customerName);
     const stat = customerStats.get(customerName) ?? {
       batchKeys: new Set<string>(),
@@ -282,8 +302,7 @@ export default async function DashboardPage({
     }))
     .sort(
       (a, b) => b.orderCount - a.orderCount || b.totalSpend - a.totalSpend
-    )
-    .slice(0, 10);
+    );
 
   const chartData = Array.from({ length: dayCount }, (_, i) => {
     const d = new Date(fromDate);
@@ -474,157 +493,9 @@ export default async function DashboardPage({
       </section>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <section className="rounded-xl border border-brand-tan bg-white p-6 shadow-sm">
-          <h2 className="text-sm font-medium text-brand-brown">
-            Top 10 food items
-          </h2>
-          <p className="mt-1 text-xs text-brand-brown-light">By revenue, this range.</p>
-          {topTen.length === 0 ? (
-            <p className="mt-4 text-sm text-brand-brown-light">No sales yet.</p>
-          ) : (
-            <ol className="mt-4 space-y-3">
-              {topTen.map((item, i) => (
-                <li key={item.id} className="flex items-start gap-3">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-cream text-xs font-semibold text-brand-brown">
-                    {i + 1}
-                  </span>
-                  {/* Stacked below sm (mobile) so the name always gets a
-                      full line to itself — sharing one squeezed it down to
-                      whatever the price block didn't need, which truncated
-                      hard (or, before a min-w floor, could shrink to 0
-                      width and vanish) when this card was narrow. Side by
-                      side from sm up, where there's reliably enough room
-                      (this card is never narrower than half the page past
-                      that point), to cut the row's height. */}
-                  <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-                    <p className="min-w-16 truncate text-sm text-brand-brown">
-                      {item.name}
-                    </p>
-                    <p className="shrink-0 text-xs text-brand-brown-light">
-                      <span className="font-medium text-brand-brown">
-                        {formatMoney(item.revenue)}
-                      </span>
-                      <span className="ml-1.5">{item.quantity} sold</span>
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-
-        <section className="rounded-xl border border-brand-tan bg-white p-6 shadow-sm">
-          <h2 className="text-sm font-medium text-brand-brown">
-            Top customers
-          </h2>
-          <p className="mt-1 text-xs text-brand-brown-light">
-            By number of orders, this range.
-          </p>
-          {topCustomers.length === 0 ? (
-            <p className="mt-4 text-sm text-brand-brown-light">
-              No orders yet.
-            </p>
-          ) : (
-            <ol className="mt-4 space-y-3">
-              {topCustomers.map((customer, i) => (
-                <li
-                  key={customer.customerName}
-                  className="flex items-start gap-3"
-                >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-cream text-xs font-semibold text-brand-brown">
-                    {i + 1}
-                  </span>
-                  <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-                    <p className="min-w-16 truncate text-sm text-brand-brown">
-                      {customer.customerName}
-                    </p>
-                    <p className="shrink-0 text-xs text-brand-brown-light">
-                      <span className="font-medium text-brand-brown">
-                        {customer.orderCount} order
-                        {customer.orderCount === 1 ? "" : "s"}
-                      </span>
-                      <span className="ml-1.5">
-                        {formatMoney(customer.totalSpend)} spent
-                      </span>
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
+        <TopFoodItems byRevenue={foodByRevenue} fastest={fastestSellers} />
+        <TopCustomers customers={topCustomers} />
       </div>
-
-      <section className="rounded-xl border border-brand-tan bg-white p-6 shadow-sm">
-        <h2 className="text-sm font-medium text-brand-brown">Cost &amp; profit per dish</h2>
-        <p className="mt-1 text-xs text-brand-brown-light">
-          This range. Ingredient cost comes from market costs tagged with a dish; a shared
-          ingredient is split evenly across the dishes it was ticked for (older shared costs
-          without ticked dishes are split by sales).
-        </p>
-        {dishProfit.rows.length === 0 ? (
-          <p className="mt-4 text-sm text-brand-brown-light">
-            No market costs tagged with a dish in this range yet. Pick a dish under “For dish”
-            when adding market costs.
-          </p>
-        ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="text-xs uppercase text-brand-brown-light">
-                <tr className="border-b border-brand-tan">
-                  <th className="py-2 pr-4 font-medium">Dish</th>
-                  <th className="py-2 pr-4 text-right font-medium">Sales</th>
-                  <th className="py-2 pr-4 text-right font-medium">Ingredient cost</th>
-                  <th className="py-2 pr-4 text-right font-medium">Profit</th>
-                  <th className="py-2 text-right font-medium">Margin</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-brand-tan/60">
-                {dishProfit.rows.map((row) => (
-                  <tr key={row.foodItemId}>
-                    <td className="py-2 pr-4 text-brand-brown">
-                      {nameById.get(row.foodItemId) ?? "Unknown item"}
-                    </td>
-                    <td className="py-2 pr-4 text-right">{formatMoney(row.sales)}</td>
-                    <td className="py-2 pr-4 text-right">
-                      {formatMoney(row.totalCost)}
-                      {row.sharedCost > 0 && (
-                        <span className="block text-xs text-brand-brown-light">
-                          incl. {formatMoney(row.sharedCost)} shared
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      className={`py-2 pr-4 text-right font-medium ${
-                        row.profit < 0 ? "text-red-600" : "text-emerald-700"
-                      }`}
-                    >
-                      {formatMoney(row.profit)}
-                    </td>
-                    <td className="py-2 text-right text-brand-brown-light">
-                      {row.margin === null ? "—" : `${Math.round(row.margin * 100)}%`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {(dishProfit.untaggedTotal > 0 || dishProfit.unallocatedShared > 0) && (
-          <p className="mt-3 text-xs text-brand-brown-light">
-            Not included:{" "}
-            {[
-              dishProfit.untaggedTotal > 0 &&
-                `${formatMoney(dishProfit.untaggedTotal)} of untagged market costs`,
-              dishProfit.unallocatedShared > 0 &&
-                `${formatMoney(dishProfit.unallocatedShared)} of shared costs (no dish tagged yet)`,
-            ]
-              .filter(Boolean)
-              .join(" and ")}
-            . Dishes with sales but no tagged costs aren’t listed.
-          </p>
-        )}
-      </section>
     </div>
   );
 }

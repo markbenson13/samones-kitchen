@@ -33,7 +33,8 @@ Sales, or dates. See [README.md](README.md) for the feature list and setup.
 ## Market Costs dish tagging
 
 - A market cost is tagged to one dish (`foodItemId`), **Shared** (`isShared` + `sharedFoodItemIds`, split evenly
-  with `splitEvenly`; an empty list means an older cost split by sales), or untagged. Rows tagged **→ Expenses**
+  with `splitEvenly`; an empty list is an older shared cost that isn't attributed to any dish), or untagged.
+  Per-dish cost and net income are shown on the Sales page (`src/lib/net-income.ts`). Rows tagged **→ Expenses**
   are never market costs: `createMarketCosts` saves them as `Expense` rows in category "Market supplies".
   It skips any already on the Expenses page (same day, amount and item — `src/lib/expense-duplicates.ts`), and
   `upsertExpense` refuses a hand-typed copy of a "Market supplies" expense.
